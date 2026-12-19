@@ -11,6 +11,40 @@ the same commit. They are not "similar" files; they are the same file.
 
 ---
 
+## The look: quiet
+
+The system is built to get out of the way. Four decisions carry most of it, and a
+new screen should follow them before it follows anything else:
+
+- **One typeface.** DM Sans, with tabular figures, for everything — headings,
+  labels and numbers. `--font-display` and `--font-mono` still exist so old call
+  sites keep working, but they are aliases of the sans. Two or three faces on a
+  page is the loudest thing about a design, and money in a column is readable in
+  tabular sans without a monospace to say so.
+- **Lists, not stacks of boxes.** A repeating record is a `.list-row` separated
+  from the next by a hairline. Thirty boxes read as thirty things; one ruled list
+  reads as one. Reach for a `.card` for a *group* of things, never per row.
+- **One number leads.** A page has one `.hero-num` at most, and everything else is
+  `.metric-sm` or plain text. Labels are sentence case, never tracked capitals.
+- **Quiet chrome.** The sidebar is a flat rail with a tinted active item, tabs are
+  an underline, secondary buttons are outlined and tertiary ones have no border.
+  Colour is spent on meaning — the accent on the primary action and the active
+  item, `--good` / `--warn` / `--danger` on status — and nowhere else.
+
+The default colour scheme is the device's (`themeMode: 'system'`).
+
+### Appearance is one choice and a drawer
+
+`AppearanceSettings` leads with the two decisions people actually make — light,
+dark or automatic, and an accent colour (a row of swatches, each a real preview of
+its palette, rendered by scoping `data-palette` / `data-theme` onto the button).
+Everything else — the custom palette builder, card style, contrast, density,
+corners, text size, motion — sits inside a `<details class="card panel
+disclosure">`. Eleven palettes are still there; they are just not eleven large
+tiles competing with the page for attention.
+
+---
+
 ## The one rule
 
 **No component ever names a colour, a radius, or a spacing value.**
@@ -135,15 +169,16 @@ copy of the OKLCH generator that could fall out of step with the first.
 ## Layout
 
 - **1100px** — two-column pages fold to one.
-- **860px** — the sidebar becomes a floating bottom tab bar; dialogs become
+- **860px** — the sidebar becomes a docked bottom tab bar; dialogs become
   sheets. This is the *navigation* breakpoint.
 - **700px** — inline content rows stack (Finesse's `.mobile-*` helpers). A
   filter row that stacks the moment the sidebar disappears wastes the width a
   tablet still has.
 - **430px** — the narrowest phone in use.
 
-The shell is `AppShell`: a persistent rail on a desktop, a floating tab bar on a
-phone. Not a drawer — a navigation you have to summon costs a tap before every
+The shell is `AppShell`: a flat persistent rail on a desktop, a docked tab bar on
+a phone (flush to the bottom edge, honouring the safe area, the active item drawn
+in the accent). Not a drawer — a navigation you have to summon costs a tap before every
 move and hides how many places there are to go.
 
 The tab bar takes at most five slots, which is not a stylistic limit: below about

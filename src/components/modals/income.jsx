@@ -122,7 +122,7 @@ export function AddOneOffIncomeModal({ onAdd, onClose, categories = [] }) {
           )}
         </Field>
         {categories.length > 0 && (
-          <Field label="Allocate to category (optional)">
+          <Field label="Add to a bucket (optional)">
             {id => (
               <select id={id} className="input" value={categoryId} onChange={e => setCategoryId(e.target.value)}>
                 <option value="">None — just add to balance</option>

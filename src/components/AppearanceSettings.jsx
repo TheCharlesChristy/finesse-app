@@ -1,4 +1,4 @@
-import { Contrast, Monitor, Moon, Paintbrush, Sun, Type } from 'lucide-react';
+import { ChevronDown, Monitor, Moon, Sun } from 'lucide-react';
 
 import { Card, Field, Segmented } from './ui.jsx';
 import { PALETTES, CUSTOM_PALETTE_ID } from '../theme/palettes.js';
@@ -7,6 +7,12 @@ import { CONTRASTS, CORNERS, DENSITIES, MOTIONS, normaliseAppearance, SURFACES, 
 
 /**
  * The appearance panel — identical in Finesse and Finesse Fit.
+ *
+ * Two choices up front — light or dark, and an accent colour — because those
+ * are the two people actually want. Everything else (finish, contrast, density,
+ * corners, text size, motion, a custom palette) is still here, one disclosure
+ * away, rather than being laid out as four more cards that most visits never
+ * need.
  *
  * Every preview here is the real thing at a fifth of the size. A palette tile
  * is a card, a background and four accents rendered by scoping
@@ -92,181 +98,162 @@ export default function AppearanceSettings({ appearance: stored, onChange, theme
 
   return (
     <>
-      <Card title="Theme" icon={theme === 'light' ? Sun : Moon}>
+      <Card title="Appearance">
         <Segmented
           label="Colour scheme"
           value={appearance.themeMode}
           onChange={(themeMode) => patch({ themeMode })}
           options={[
-            { value: 'dark', label: 'Dark', icon: <Moon size={15} aria-hidden="true" /> },
-            { value: 'system', label: 'System', icon: <Monitor size={15} aria-hidden="true" /> },
             { value: 'light', label: 'Light', icon: <Sun size={15} aria-hidden="true" /> },
+            { value: 'dark', label: 'Dark', icon: <Moon size={15} aria-hidden="true" /> },
+            { value: 'system', label: 'Auto', icon: <Monitor size={15} aria-hidden="true" /> },
           ]}
         />
-        <Field
-          label="Contrast"
-          hint="High contrast strengthens text, borders and separators across every palette — it is a correction applied over your theme, not a theme of its own."
-        >
-          <div className="chip-row" role="radiogroup" aria-label="Contrast">
-            {CONTRASTS.map((option) => (
+
+        <Field label="Accent colour">
+          <div className="swatch-row" role="radiogroup" aria-label="Accent colour">
+            {PALETTES.map((item) => (
               <button
-                key={option.id}
+                key={item.id}
                 type="button"
                 role="radio"
-                aria-checked={appearance.contrast === option.id}
-                className={`chip ${appearance.contrast === option.id ? 'active' : ''}`.trim()}
-                onClick={() => patch({ contrast: option.id })}
-              >
-                <Contrast size={14} aria-hidden="true" />
-                {option.name}
-              </button>
+                aria-checked={appearance.palette === item.id}
+                aria-label={item.name}
+                title={`${item.name} — ${item.description}`}
+                className="swatch"
+                data-palette={item.id}
+                data-theme={theme}
+                onClick={() => patch({ palette: item.id })}
+              />
             ))}
+            <button
+              type="button"
+              role="radio"
+              aria-checked={custom}
+              aria-label="Custom"
+              title={`Custom — ${describeCustom(appearance.custom)}`}
+              className="swatch swatch-custom"
+              style={customVars}
+              onClick={() => patch({ palette: CUSTOM_PALETTE_ID })}
+            />
           </div>
         </Field>
       </Card>
 
-      <Card title="Colour" icon={Paintbrush}>
-        <p className="field-hint" style={{ margin: 0 }}>
-          A palette sets the page and four accent roles. Everything else — surfaces, borders,
-          charts, the muscle map — is mixed from them, so one choice repaints the whole app.
-        </p>
-        <div className="palette-grid">
-          {PALETTES.map((item) => (
-            <OptionTile
-              key={item.id}
-              active={appearance.palette === item.id}
-              name={item.name}
-              note={item.description}
-              onSelect={() => patch({ palette: item.id })}
-            >
-              <Preview palette={item.id} theme={theme} surface={appearance.surface} />
-            </OptionTile>
-          ))}
-          <OptionTile
-            active={custom}
-            name="Custom"
-            note={describeCustom(appearance.custom)}
-            onSelect={() => patch({ palette: CUSTOM_PALETTE_ID })}
-          >
-            <Preview theme={theme} surface={appearance.surface} vars={customVars} />
-          </OptionTile>
-        </div>
+      <details className="card panel disclosure">
+        <summary>
+          <span className="card-title">More ways to make it yours</span>
+          <ChevronDown size={18} className="disclosure-chevron" aria-hidden="true" />
+        </summary>
 
-        {custom && (
-          <div className="card panel stack">
-            <Field
-              label={`Hue — ${Math.round(appearance.custom.hue)}°`}
-              hint="Everything is built in OKLCH at a lightness chosen for you, so an accent stays equally readable against the page at any hue you land on."
-            >
-              {(id) => (
-                <input
-                  id={id}
-                  className="hue-slider"
-                  type="range"
-                  min="0"
-                  max="359"
-                  step="1"
-                  value={appearance.custom.hue}
-                  onChange={(event) => patch({ custom: { ...appearance.custom, hue: Number(event.target.value) } })}
-                />
-              )}
-            </Field>
+        <div className="stack-lg disclosure-body">
+          {custom && (
+            <div className="card panel stack">
+              <Field
+                label={`Hue — ${Math.round(appearance.custom.hue)}°`}
+                hint="Everything is built in OKLCH at a lightness chosen for you, so an accent stays equally readable against the page at any hue you land on."
+              >
+                {(id) => (
+                  <input
+                    id={id}
+                    className="hue-slider"
+                    type="range"
+                    min="0"
+                    max="359"
+                    step="1"
+                    value={appearance.custom.hue}
+                    onChange={(event) => patch({ custom: { ...appearance.custom, hue: Number(event.target.value) } })}
+                  />
+                )}
+              </Field>
 
-            <ChoiceRow
-              label="Harmony"
-              hint={HARMONIES.find((item) => item.id === appearance.custom.harmony)?.description}
-              options={HARMONIES}
-              value={appearance.custom.harmony}
-              onChange={(harmony) => patch({ custom: { ...appearance.custom, harmony } })}
-            />
+              <ChoiceRow
+                label="Harmony"
+                hint={HARMONIES.find((item) => item.id === appearance.custom.harmony)?.description}
+                options={HARMONIES}
+                value={appearance.custom.harmony}
+                onChange={(harmony) => patch({ custom: { ...appearance.custom, harmony } })}
+              />
 
-            <ChoiceRow
-              label="Intensity"
-              options={INTENSITIES}
-              value={appearance.custom.intensity}
-              onChange={(intensity) => patch({ custom: { ...appearance.custom, intensity } })}
-            />
+              <ChoiceRow
+                label="Intensity"
+                options={INTENSITIES}
+                value={appearance.custom.intensity}
+                onChange={(intensity) => patch({ custom: { ...appearance.custom, intensity } })}
+              />
 
-            <Field
-              label="Background tint"
-              hint="How much of the hue bleeds into the page and the surfaces mixed from it — none for a neutral grey, full for a page that is unmistakably the same colour family."
-            >
-              {(id) => (
-                <input
-                  id={id}
-                  className="tint-slider"
-                  type="range"
-                  min="0"
-                  max="100"
-                  step="1"
-                  value={Math.round(appearance.custom.tint * 100)}
-                  onChange={(event) => patch({ custom: { ...appearance.custom, tint: Number(event.target.value) / 100 } })}
-                />
-              )}
-            </Field>
+              <Field
+                label="Background tint"
+                hint="How much of the hue bleeds into the page — none for a neutral grey, full for a page that is unmistakably the same colour family."
+              >
+                {(id) => (
+                  <input
+                    id={id}
+                    className="tint-slider"
+                    type="range"
+                    min="0"
+                    max="100"
+                    step="1"
+                    value={Math.round(appearance.custom.tint * 100)}
+                    onChange={(event) => patch({ custom: { ...appearance.custom, tint: Number(event.target.value) / 100 } })}
+                  />
+                )}
+              </Field>
 
-            <div className="role-legend" style={customVars}>
-              <span className="eyebrow">What each role does</span>
-              {ROLE_COPY.map(([token, name, note]) => (
-                <span className="role-legend-row" key={token}>
-                  <i style={{ background: `var(${token})` }} />
-                  <strong>{name}</strong>
-                  <span className="truncate">{note}</span>
-                </span>
+              <div className="role-legend" style={customVars}>
+                <span className="eyebrow">What each role does</span>
+                {ROLE_COPY.map(([token, name, note]) => (
+                  <span className="role-legend-row" key={token}>
+                    <i style={{ background: `var(${token})` }} />
+                    <strong>{name}</strong>
+                    <span className="truncate">{note}</span>
+                  </span>
+                ))}
+              </div>
+            </div>
+          )}
+
+          <Field label="Card style" hint="How a card is painted. Every style works with every accent, in both schemes.">
+            <div className="option-grid">
+              {SURFACES.map((item) => (
+                <OptionTile
+                  key={item.id}
+                  active={appearance.surface === item.id}
+                  name={item.name}
+                  note={item.description}
+                  onSelect={() => patch({ surface: item.id })}
+                >
+                  <Preview palette={custom ? undefined : appearance.palette} theme={theme} surface={item.id} vars={custom ? customVars : undefined} />
+                </OptionTile>
               ))}
             </div>
-          </div>
-        )}
-      </Card>
+          </Field>
 
-      <Card title="Surface" icon={Contrast}>
-        <p className="field-hint" style={{ margin: 0 }}>
-          How a card is painted. The same tokens drive all three, so every finish works with
-          every palette, in both schemes.
-        </p>
-        <div className="option-grid">
-          {SURFACES.map((item) => (
-            <OptionTile
-              key={item.id}
-              active={appearance.surface === item.id}
-              name={item.name}
-              note={item.description}
-              onSelect={() => patch({ surface: item.id })}
-            >
-              <Preview palette={custom ? undefined : appearance.palette} theme={theme} surface={item.id} vars={custom ? customVars : undefined} />
-            </OptionTile>
-          ))}
+          <ChoiceRow
+            label="Contrast"
+            hint="High contrast strengthens text, borders and separators — a correction over your theme, not a theme of its own."
+            options={CONTRASTS}
+            value={appearance.contrast}
+            onChange={(contrast) => patch({ contrast })}
+          />
+          <ChoiceRow
+            label="Density"
+            hint="Scales spacing and control sizes. Touch targets never drop below 44px whatever you pick."
+            options={DENSITIES}
+            value={appearance.density}
+            onChange={(density) => patch({ density })}
+          />
+          <ChoiceRow label="Corners" options={CORNERS} value={appearance.corners} onChange={(corners) => patch({ corners })} />
+          <ChoiceRow label="Text size" options={TEXT_SCALES} value={appearance.textScale} onChange={(textScale) => patch({ textScale })} />
+          <ChoiceRow
+            label="Motion"
+            hint="Your device's reduced-motion setting is always honoured; this turns animation off even where the device has not asked for it."
+            options={MOTIONS}
+            value={appearance.motion}
+            onChange={(motion) => patch({ motion })}
+          />
         </div>
-      </Card>
-
-      <Card title="Layout & type" icon={Type}>
-        <ChoiceRow
-          label="Density"
-          hint="Scales spacing and control sizes. Touch targets never drop below 44px whatever you pick."
-          options={DENSITIES}
-          value={appearance.density}
-          onChange={(density) => patch({ density })}
-        />
-        <ChoiceRow
-          label="Corners"
-          options={CORNERS}
-          value={appearance.corners}
-          onChange={(corners) => patch({ corners })}
-        />
-        <ChoiceRow
-          label="Text size"
-          options={TEXT_SCALES}
-          value={appearance.textScale}
-          onChange={(textScale) => patch({ textScale })}
-        />
-        <ChoiceRow
-          label="Motion"
-          hint="Your device's reduced-motion setting is always honoured; this turns animation off even where the device has not asked for it."
-          options={MOTIONS}
-          value={appearance.motion}
-          onChange={(motion) => patch({ motion })}
-        />
-      </Card>
+      </details>
     </>
   );
 }

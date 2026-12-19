@@ -11,8 +11,8 @@ const sortOptions = [
   ['amount-asc', 'Amount low to high'],
   ['name-asc', 'Name A to Z'],
   ['name-desc', 'Name Z to A'],
-  ['category-asc', 'Category A to Z'],
-  ['category-desc', 'Category Z to A'],
+  ['category-asc', 'Bucket A to Z'],
+  ['category-desc', 'Bucket Z to A'],
   ['status-asc', 'Status'],
 ];
 
@@ -111,8 +111,8 @@ export default function Subscriptions({
         const bDue = parseSubscriptionDate(b.nextDueAt)?.getTime() || 0;
         const aAmount = Number(a.amount) || 0;
         const bAmount = Number(b.amount) || 0;
-        const aCategory = categoryMap.get(Number(a.categoryId))?.name || 'Missing category';
-        const bCategory = categoryMap.get(Number(b.categoryId))?.name || 'Missing category';
+        const aCategory = categoryMap.get(Number(a.categoryId))?.name || 'Missing bucket';
+        const bCategory = categoryMap.get(Number(b.categoryId))?.name || 'Missing bucket';
         const aName = a.name || '';
         const bName = b.name || '';
         const aStatus = a.active === false ? 'Paused' : 'Active';
@@ -254,7 +254,7 @@ export default function Subscriptions({
                         </div>
                       </div>
                       <div style={{ color: 'var(--text-muted)', fontSize: 12, marginTop: 4 }}>
-                        {category?.name || 'Missing category'} · {formatRecurrence(subscription)}
+                        {category?.name || 'Missing bucket'} · {formatRecurrence(subscription)}
                         {dueDate ? ` · next ${format(dueDate, 'd MMM yyyy')}` : ''}
                       </div>
                       {subscription.note && (

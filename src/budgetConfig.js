@@ -15,6 +15,7 @@
 
 import {
   roundMoney,
+  getBucketMode,
   evaluateFormulaDetailed,
   FORMULA_OK,
   FORMULA_UNDEFINED_VARIABLE,
@@ -45,12 +46,13 @@ export const APPLY_NEXT_CYCLE = 'next-cycle';
 export const RUNTIME_CATEGORY_FIELDS = [
   'spent', 'spentByIncome', 'lastReset', 'incomeResetAt',
   'temporaryBoost', 'boostSources', 'cycleClearedSpend', 'overspendResetAt',
+  'history', 'rolloverBalance',
 ];
 
 /** The only category fields an import is allowed to set. */
 export const CONFIG_CATEGORY_FIELDS = [
   'name', 'allowance', 'allowanceFormula', 'color', 'sortOrder',
-  'rolloverEnabled', 'rolloverCarryOverspend',
+  'rolloverEnabled', 'bucketMode', 'bucketCap',
   'pacedAllowanceEnabled', 'pacedAllowanceAmount',
   'pacedAllowanceInterval', 'pacedAllowanceUnit',
   'incomeAllocations', 'resetFrequency', 'payDayOfMonth', 'rule',
@@ -428,8 +430,12 @@ function planCategories(config, context, resolvedVariables, baseline, errors, wa
       usedFallback,
       fallbackDrift,
       declaredAllowance: row.declaredAllowance,
-      rollover: Boolean(row.raw.rollover ?? row.raw.rolloverEnabled),
+      rollover: Boolean(row.raw.rollover ?? row.raw.rolloverEnabled ?? (row.raw.mode ?? row.raw.bucketMode) === 'keep'),
+      mode: row.raw.mode ?? row.raw.bucketMode
+        ?? (row.raw.rollover != null || row.raw.rolloverEnabled != null ? (row.raw.rollover ?? row.raw.rolloverEnabled ? 'keep' : 'empty') : null),
+      cap: ('cap' in row.raw || 'bucketCap' in row.raw) ? (roundMoney(row.raw.cap ?? row.raw.bucketCap) || null) : undefined,
       previousRollover: previous ? Boolean(previous.rolloverEnabled) : null,
+      previousMode: previous ? getBucketMode(previous) : null,
       rolloverBalance: previous ? roundMoney(previous.rolloverBalance || 0) : 0,
       spent: previous ? roundMoney(previous.spent || 0) : 0,
       color: row.raw.color ?? previous?.color ?? null,
@@ -466,12 +472,21 @@ function buildCategoryFields(row, allowance) {
   if (raw.payDayOfMonth != null) fields.payDayOfMonth = Number(raw.payDayOfMonth);
   if (Array.isArray(raw.incomeAllocations)) fields.incomeAllocations = raw.incomeAllocations;
 
+  // How the bucket treats what is left at the end of a period. `mode` is the
+  // word the app uses; `rollover` is what config files were written with before
+  // buckets, and still means the same thing (true → keep, false → empty).
+  const mode = raw.mode ?? raw.bucketMode;
   const rollover = raw.rollover ?? raw.rolloverEnabled;
-  if (rollover != null) {
+  if (mode === 'keep' || mode === 'empty') {
+    fields.bucketMode = mode;
+    fields.rolloverEnabled = mode === 'keep';
+  } else if (rollover != null) {
     fields.rolloverEnabled = Boolean(rollover);
-    if (raw.rolloverCarryOverspend != null) {
-      fields.rolloverCarryOverspend = Boolean(raw.rolloverCarryOverspend);
-    }
+    fields.bucketMode = rollover ? 'keep' : 'empty';
+  }
+  if ('cap' in raw || 'bucketCap' in raw) {
+    const cap = roundMoney(raw.cap ?? raw.bucketCap);
+    fields.bucketCap = cap > 0 ? cap : null;
   }
 
   if (raw.pacedAllowanceEnabled != null) {

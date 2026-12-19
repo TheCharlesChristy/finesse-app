@@ -14,12 +14,13 @@ import {
   deleteCategory,
   restoreCategory,
   exportData,
-  borrowBudgetBetweenCategories,
-  topUpCategoryFromIncome,
+  moveBucketMoney,
+  resetCategory,
+  recordIncomeReceived,
+  deleteIncomeEvent,
   recalculateSpendCounters,
   resetBudget,
   resetCategoriesForIncome,
-  resetCategoryTopUps,
   clearCategoryRollover,
   resetCategoryOverspend,
   getTransactions,
@@ -35,7 +36,7 @@ import {
   contributeToGoal,
   autoContributeGoals,
 } from '../db';
-import { resolveCategoryAllowance } from '../utils';
+import { resolveCategoryAllowance, getBucketBalance } from '../utils';
 
 const getCategory = (id) => db.categories.get(id);
 const getAccount = (id) => db.accounts.get(id);
@@ -295,21 +296,25 @@ describe('spentByIncome buckets', () => {
     expect(cat.spentByIncome).toEqual({ 2: 50 });
   });
 
-  it('clears boosts only once the category is fully reset', async () => {
+  it('settles a bucket only once every income funding it has reset', async () => {
     const catId = await makeCategory({
+      rolloverEnabled: true,
       incomeAllocations: [{ incomeId: 1, percent: 50 }, { incomeId: 2, percent: 50 }],
     });
     await addTransaction({ accountId, categoryId: catId, amount: 100 });
-    await topUpCategoryFromIncome(catId, 40);
+    await moveBucketMoney(null, catId, 40);
 
     await resetCategoriesForIncome(1, new Date().toISOString(), accountId);
-    expect((await getCategory(catId)).temporaryBoost).toBe(40); // partial reset
+    const partial = await getCategory(catId);
+    expect(partial.rolloverBalance).toBe(40); // untouched by a partial close
+    expect(partial.history.some(entry => entry.type === 'close')).toBe(false);
 
     await resetCategoriesForIncome(2, new Date().toISOString(), accountId);
     const cat = await getCategory(catId);
     expect(cat.spent).toBe(0);
-    expect(cat.temporaryBoost).toBe(0);
-    expect(cat.boostSources).toEqual([]);
+    // 300 fill + 40 deposited − 100 spent
+    expect(cat.rolloverBalance).toBe(240);
+    expect(cat.history.at(-1)).toMatchObject({ type: 'close', mode: 'keep', ended: 240, carried: 240 });
   });
 
   it('leaves categories funded by other incomes untouched', async () => {
@@ -325,41 +330,68 @@ describe('spentByIncome buckets', () => {
   });
 });
 
-describe('budget top-ups', () => {
-  it('borrows only up to the lender\'s spare and moves it both ways', async () => {
-    const lender = await makeCategory({ name: 'Lender', allowance: 100 });
-    const borrower = await makeCategory({ name: 'Borrower', allowance: 100 });
-    await addTransaction({ accountId, categoryId: lender, amount: 70 }); // £30 spare
+describe('moving money between buckets', () => {
+  it('moves only what the source holds, and both ends remember it', async () => {
+    const lender = await makeCategory({ name: 'Lender', allowance: 100, rolloverEnabled: true });
+    const borrower = await makeCategory({ name: 'Borrower', allowance: 100, rolloverEnabled: true });
+    await addTransaction({ accountId, categoryId: lender, amount: 70 }); // £30 left
 
-    await borrowBudgetBetweenCategories(lender, borrower, 50); // clamped to 30
+    const moved = await moveBucketMoney(lender, borrower, 50); // clamped to 30
 
-    expect((await getCategory(lender)).temporaryBoost).toBe(-30);
-    expect((await getCategory(borrower)).temporaryBoost).toBe(30);
+    expect(moved).toBe(30);
+    expect((await getCategory(lender)).rolloverBalance).toBe(-30);
+    expect((await getCategory(borrower)).rolloverBalance).toBe(30);
+    expect((await getCategory(lender)).history.at(-1)).toMatchObject({ type: 'move-out', amount: 30, other: borrower });
+    expect((await getCategory(borrower)).history.at(-1)).toMatchObject({ type: 'move-in', amount: 30, other: lender });
   });
 
-  it('undoes every top-up a category received, returning borrowed amounts', async () => {
-    const lender = await makeCategory({ name: 'Lender', allowance: 100 });
-    const borrower = await makeCategory({ name: 'Borrower', allowance: 100 });
+  it('never takes a bucket into debt, and moves nothing from an empty one', async () => {
+    const a = await makeCategory({ name: 'A', allowance: 100 });
+    const b = await makeCategory({ name: 'B', allowance: 100 });
+    await addTransaction({ accountId, categoryId: a, amount: 120 }); // overdrawn
 
-    await borrowBudgetBetweenCategories(lender, borrower, 25);
-    await topUpCategoryFromIncome(borrower, 15);
-    await resetCategoryTopUps(borrower);
-
-    expect((await getCategory(borrower)).temporaryBoost).toBe(0);
-    expect((await getCategory(borrower)).boostSources).toEqual([]);
-    expect((await getCategory(lender)).temporaryBoost).toBe(0);
+    expect(await moveBucketMoney(a, b, 10)).toBe(0);
+    expect((await getCategory(b)).rolloverBalance ?? 0).toBe(0);
   });
 
-  it('resetBudget clears spend and boosts across the account', async () => {
+  it('deposits from outside and releases back out', async () => {
+    const id = await makeCategory({ allowance: 100 });
+    expect(await moveBucketMoney(null, id, 25)).toBe(25);
+    expect((await getCategory(id)).history.at(-1)).toMatchObject({ type: 'deposit', amount: 25 });
+    expect(await moveBucketMoney(id, null, 500)).toBe(125); // everything it holds
+    // Nothing left to spend, and next period's fill is untouched.
+    expect(getBucketBalance(await getCategory(id))).toBe(0);
+    await resetBudget(accountId);
+    expect((await getCategory(id)).rolloverBalance).toBe(0);
+  });
+
+  it('refuses a move across accounts', async () => {
+    const otherAccount = await addAccount({ name: 'Other', balance: 0 });
+    const a = await makeCategory({ name: 'A' });
+    const b = await addCategory({ name: 'B', allowance: 100 }, otherAccount);
+    expect(await moveBucketMoney(a, b, 10)).toBe(0);
+  });
+
+  it('a one-off income deposited into a bucket is money in the bucket, and deleting it takes it back', async () => {
+    const id = await makeCategory({ allowance: 100, rolloverEnabled: true });
+    const eventId = await recordIncomeReceived({ accountId, name: 'Gift', amount: 80, type: 'one-off', categoryId: id });
+    expect((await getCategory(id)).rolloverBalance).toBe(80);
+
+    await resetBudget(accountId); // keep: 100 fill + 80 − 0 spent
+    expect((await getCategory(id)).rolloverBalance).toBe(180);
+
+    await deleteIncomeEvent(eventId);
+    expect((await getCategory(id)).rolloverBalance).toBe(100);
+  });
+
+  it('resetBudget clears spend across the account', async () => {
     const catId = await makeCategory();
     await addTransaction({ accountId, categoryId: catId, amount: 50 });
-    await topUpCategoryFromIncome(catId, 20);
 
     await resetBudget(accountId);
 
     const cat = await getCategory(catId);
     expect(cat.spent).toBe(0);
-    expect(cat.temporaryBoost).toBe(0);
     expect(cat.spentByIncome).toEqual({});
   });
 });
@@ -595,7 +627,7 @@ describe('category rollover', () => {
     expect((await getCategory(catId)).rolloverBalance).toBe(200);
   });
 
-  it('does nothing unless the category opts in', async () => {
+  it('empties a bucket that was never told to keep', async () => {
     const catId = await makeCategory({ allowance: 300 });
     await addTransaction({ accountId, categoryId: catId, amount: 100 });
 
@@ -603,27 +635,40 @@ describe('category rollover', () => {
     expect((await getCategory(catId)).rolloverBalance).toBe(0);
   });
 
-  it('drops overspend by default, but carries it when asked', async () => {
-    const forgiving = await makeCategory({ allowance: 100, rolloverEnabled: true });
-    const strict = await makeCategory({ allowance: 100, rolloverEnabled: true, rolloverCarryOverspend: true });
-    await addTransaction({ accountId, categoryId: forgiving, amount: 150 });
-    await addTransaction({ accountId, categoryId: strict, amount: 150 });
+  it('carries overspend as debt in both modes', async () => {
+    const keeper = await makeCategory({ allowance: 100, rolloverEnabled: true });
+    const emptied = await makeCategory({ allowance: 100, rolloverEnabled: false });
+    await addTransaction({ accountId, categoryId: keeper, amount: 150 });
+    await addTransaction({ accountId, categoryId: emptied, amount: 150 });
 
     await resetBudget(accountId);
 
-    expect((await getCategory(forgiving)).rolloverBalance).toBe(0);
-    expect((await getCategory(strict)).rolloverBalance).toBe(-50);
+    expect((await getCategory(keeper)).rolloverBalance).toBe(-50);
+    expect((await getCategory(emptied)).rolloverBalance).toBe(-50);
   });
 
-  it('does not convert an unspent top-up into permanent budget', async () => {
-    const catId = await makeCategory({ allowance: 100, rolloverEnabled: true });
-    await topUpCategoryFromIncome(catId, 50);
+  it('a one-period fill pays debt off before it builds anything', async () => {
+    const id = await makeCategory({ allowance: 100, bucketMode: 'empty' });
+    await addTransaction({ accountId, categoryId: id, amount: 130 });
+    await resetBudget(accountId);
+    // Next period starts with 100 − 30 of debt = 70 to spend, nothing spent yet.
+    let cat = await getCategory(id);
+    expect(cat.rolloverBalance).toBe(-30);
+    await addTransaction({ accountId, categoryId: id, amount: 20 });
+    await resetBudget(accountId);
+    cat = await getCategory(id);
+    expect(cat.rolloverBalance).toBe(0); // 100 − 30 − 20 = 50 left, emptied
+    expect(cat.history.at(-1)).toMatchObject({ type: 'close', mode: 'empty', ended: 50, carried: 0, released: 50 });
+  });
+
+  it('a spent top-up is not turned into permanent budget by an empty bucket', async () => {
+    const catId = await makeCategory({ allowance: 100, bucketMode: 'empty' });
+    await moveBucketMoney(null, catId, 50);
 
     await resetBudget(accountId);
 
-    const cat = await getCategory(catId);
-    expect(cat.rolloverBalance).toBe(100); // the allowance, not 150
-    expect(cat.temporaryBoost).toBe(0);
+    // Emptied bucket: the deposit was spare money like any other, and is let go.
+    expect((await getCategory(catId)).rolloverBalance).toBe(0);
   });
 
   it('leaves rollover alone on a partial reset', async () => {
@@ -862,5 +907,64 @@ describe('surviving a closed connection', () => {
 
     expect(isDatabaseClosedError(new Error('category not found'))).toBe(false);
     expect(isDatabaseClosedError(null)).toBe(false);
+  });
+});
+
+describe('bucket surplus routing', () => {
+  it('passes an emptied bucket\'s leftovers to the bucket it names', async () => {
+    const holiday = await makeCategory({ name: 'Holiday', allowance: 50, rolloverEnabled: true });
+    const fun = await makeCategory({ name: 'Fun', allowance: 100, bucketMode: 'empty', surplusTo: holiday });
+    await addTransaction({ accountId, categoryId: fun, amount: 30 });
+
+    await resetBudget(accountId);
+
+    const f = await getCategory(fun);
+    const h = await getCategory(holiday);
+    expect(f.rolloverBalance).toBe(0);
+    expect(f.history.at(-1)).toMatchObject({ type: 'close', passedOn: 70, other: holiday });
+    // Holiday kept its own 50, and received 70 on top.
+    expect(h.rolloverBalance).toBe(120);
+    expect(h.history.at(-1)).toMatchObject({ type: 'passed-in', amount: 70, other: fun });
+  });
+
+  it('still lands when the destination is settled later in the same pass', async () => {
+    // Ids are assigned in creation order, so the sender is processed first and
+    // the receiver is overwritten from a stale copy unless delivery is deferred.
+    const sender = await makeCategory({ name: 'Sender', allowance: 100, bucketMode: 'empty' });
+    const receiver = await makeCategory({ name: 'Receiver', allowance: 100, rolloverEnabled: true });
+    await updateCategory(sender, { surplusTo: receiver });
+
+    await resetCategoriesForIncome(1, new Date().toISOString(), accountId);
+
+    expect((await getCategory(receiver)).rolloverBalance).toBe(200);
+  });
+
+  it('overflow above a cap goes to the destination instead of piling up', async () => {
+    const savings = await makeCategory({ name: 'Savings', allowance: 0, rolloverEnabled: true });
+    const buffer = await makeCategory({ name: 'Buffer', allowance: 100, bucketMode: 'keep', bucketCap: 250, surplusTo: savings });
+
+    for (let i = 0; i < 4; i += 1) await resetBudget(accountId);
+
+    // The cap is on what the bucket holds once filled, so it may carry 150 and
+    // start every period on 250. Closes: 100 (nothing over), 200 → 50 over,
+    // then 250 → 100 over, twice.
+    expect((await getCategory(buffer)).rolloverBalance).toBe(150);
+    expect((await getCategory(savings)).rolloverBalance).toBe(250);
+  });
+
+  it('releases the surplus quietly when the destination has been deleted', async () => {
+    const gone = await makeCategory({ name: 'Gone' });
+    const fun = await makeCategory({ name: 'Fun', allowance: 100, bucketMode: 'empty', surplusTo: gone });
+    await deleteCategory(gone);
+
+    await resetCategory(fun);
+
+    expect((await getCategory(fun)).history.at(-1)).toMatchObject({ type: 'close', released: 100 });
+  });
+
+  it('keeps history to the most recent entries', async () => {
+    const id = await makeCategory({ allowance: 10, rolloverEnabled: true });
+    for (let i = 0; i < 75; i += 1) await resetCategory(id);
+    expect((await getCategory(id)).history.length).toBe(60);
   });
 });

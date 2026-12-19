@@ -21,7 +21,7 @@ A personal finance PWA (Progressive Web App) for a single user. It runs entirely
 - **lucide-react** for icons
 - **date-fns 4** for date arithmetic
 - **pdfjs-dist** to read a PDF statement's own text layer; **tesseract.js** to OCR a photo, screenshot or scanned page — both loaded on demand (`import()`), never from the main bundle, and both self-hosted under `public/tesseract/` rather than fetched from a CDN (see "Statement OCR" below)
-- **@fontsource** for DM Sans, DM Serif Display and JetBrains Mono, self-hosted for the same reason — see "Styling rules"
+- **@fontsource** for DM Sans, self-hosted for the same reason — see "Styling rules"
 - **A design system shared byte-for-byte with [Finesse Fit](https://github.com/TheCharlesChristy/finesse-fit)** — see [DESIGN_SYSTEM.md](DESIGN_SYSTEM.md)
 
 ---
@@ -58,8 +58,10 @@ src/
 │   └── useFinesseData.js # Every useLiveQuery call, in one place. Called only by App.jsx
 ├── views/                # Lazy-loaded from App.jsx. Six are in NAV; the rest are
 │   │                     #   panels the consolidated three render as tabs.
-│   ├── Dashboard.jsx
-│   ├── Accounts.jsx
+│   ├── Dashboard.jsx         # NAV — "Home": safe-to-spend, buckets, recent
+│   ├── Buckets.jsx           # NAV — tabs: Buckets | Income
+│   ├── BucketDetail.jsx      # not in NAV — opened by tapping a bucket (view id `categoryDetail`)
+│   ├── Accounts.jsx          # a Settings tab (`accountsPanel` prop), not in NAV
 │   ├── Activity.jsx          # NAV — tabs: Transactions | Calendar | Subscriptions
 │   │   ├── Transactions.jsx
 │   │   ├── Calendar.jsx
@@ -70,9 +72,9 @@ src/
 │   ├── GoalsWishlist.jsx     # NAV — tabs: Goals | Wishlist
 │   │   ├── Goals.jsx         #   savings pots and debts
 │   │   └── Wishlist.jsx
-│   ├── CategoryDetail.jsx    # not in NAV — opened by tapping a category
 │   └── Settings.jsx          # NAV — tabs: Appearance | Budget | Privacy | Data | About
 ├── components/
+│   ├── bucket.jsx        # BucketRow — one bucket as a hairline list row
 │   ├── QuickAdd.jsx      # Floating "log an expense" button (mobile)
 │   ├── CommandPalette.jsx # ⌘K: jump to a view, run an action, find a transaction
 │   ├── NudgeCenter.jsx   # Bell: what needs attention, from buildNudges()
@@ -480,12 +482,69 @@ transactions, and leaves `account.balance` as the single truth about how much
 money exists. `autoContributeGoals` is idempotent per pay date, because the
 reset path can fire more than once as live queries settle.
 
-### Rollover
+### Buckets — the model, and what the old names still mean
 
-Opt-in per category. At a *full* reset the unspent remainder becomes
-`rolloverBalance`, which `getEffectiveAllowance` adds to what's spendable.
-Three fields, three behaviours at reset: `allowance` untouched,
-`temporaryBoost` cleared, `rolloverBalance` created.
+Money is organised as **buckets**. Each period a bucket is *filled* by the income
+that funds it, and what is spent comes out. The balance is
+`allowance + rolloverBalance − spent`. A bucket therefore keeps filling for as
+long as the app is used; nothing about it is a monthly cap.
+
+**The storage names did not change.** The Dexie table is still `categories`, the
+fill is still `allowance`, the carried balance is still `rolloverBalance`. No
+schema bump, old backups import untouched, and "bucket" is vocabulary in the UI
+and in the engine's new function names. Don't rename the table.
+
+Each bucket has a **mode** (`bucketMode`, read through `getBucketMode`):
+
+- **keep** — whatever is left carries into the next period, on top of the new
+  fill. An optional **cap** (`bucketCap`) stops it growing: after the fill, the
+  balance is held at the cap and the excess is *surplus*. A cap below one fill is
+  ignored, and a cap means nothing in empty mode.
+- **empty** — a positive balance at the end of the period is surplus, and the
+  bucket starts the next period at just its fill.
+
+**Debt always carries, in both modes.** A negative balance is never wiped by a
+reset. (`rolloverCarryOverspend` used to make this optional; it is ignored now
+and gone from the UI. Don't bring it back — an empty bucket that forgave
+overspending would make "empty" mean "free".)
+
+**Surplus** is either *passed on* to the bucket named by `surplusTo`, or
+*released* back to unallocated money. Deliveries are applied after every bucket
+in a reset has closed, inside one Dexie transaction, so a bucket that is both a
+source and a target settles in a stable order.
+
+`settleBucket` (utils, pure) is the one function that answers "what happens at
+the end of this period"; `closePeriodPatch` / `deliverSurplus` in `db.js` apply
+it. `projectBucketBalances` and `describeBucketOutlook` run the same rule
+forward for the outlook text (time to the cap, debt clearing, runway). Don't
+reimplement the rule in a view.
+
+**Money moves.** `moveBucketMoney(fromId, toId, amount, { note, at, meta })` is
+the one way to shift money between buckets, or to or from outside the buckets
+(a `null` end). It is persistent — the money stays moved after the next reset,
+unlike the temporary boosts and top-ups it replaced — clamped to the source's
+positive balance (a move never creates debt), and refuses a cross-account pair.
+A one-off income into a bucket is the same kind of deposit and carries the
+`incomeEventId`, so deleting the income event reverses it.
+
+**History.** Every fill, close, move, deposit and clear appends to
+`category.history` (capped at 60, newest last) via `appendHistory`.
+`describeHistoryEntry` turns an entry into words. It lives on the row so it is
+sealed, exported and deleted with the bucket, rather than being another table
+with its own index.
+
+`getBucketFigures` and `describeBucketRule` give a row's numbers and its one-line
+rule ("Keeps filling · stops at £500"); the Home and Buckets lists, and the
+bucket page, all read those so they can't disagree.
+
+The Wizard makes Savings-named starter buckets *keep* and the rest *empty*.
+
+### Rollover (the carried balance underneath)
+
+A *keep* bucket's unspent remainder becomes `rolloverBalance` at a *full* reset,
+which `getEffectiveAllowance` adds to what's spendable. `allowance` is untouched
+by a reset. (`temporaryBoost` survives only on rows written before buckets; no
+code creates one any more.)
 
 A category funded by several incomes resets piecemeal, so by the final reset
 `spent` only holds the remainder. `cycleClearedSpend` accumulates what earlier
@@ -699,6 +758,17 @@ the same commit.
 
 ## Styling rules
 
+**The look is "quiet".** One typeface (DM Sans, tabular numbers — `.font-display`
+and `.font-mono` are aliases of it now, so nothing needs touching, but don't
+reintroduce a serif or a mono). Lists are hairline `.list-row`s rather than
+cards-in-cards, tabs are underlines, the sidebar is a flat rail, the mobile tab
+bar is docked, labels are sentence case, and the default theme mode is `system`.
+Appearance in Settings is a Light/Dark/Auto control and a row of accent swatches;
+every other preference sits in the "More ways to make it yours" disclosure.
+Palette ids did not change, so saved appearances still load. When a screen wants
+to show *less*, reach for `<details className="card panel disclosure">` before
+adding a tab.
+
 **The design system is shared with Finesse Fit, byte for byte. Read
 [DESIGN_SYSTEM.md](DESIGN_SYSTEM.md) before touching anything visual.**
 
@@ -726,11 +796,11 @@ The short version:
 - A `.card` inside another `.card` or a dialog becomes a flat inset section
   automatically — don't stack shadows or two sheets of glass.
 - Do not add new CSS files — `index.css` is the whole stylesheet.
-- Fonts: **DM Serif Display** for page and dialog titles (`.font-display`),
-  **DM Sans** for everything else, **JetBrains Mono** for money and any number
-  read in a column (`.metric`, `.summary-value`, `.font-mono`). All self-hosted
-  via `@fontsource` — a Google Fonts request was a network call at runtime in an
-  app that makes none, and left an offline first paint with no typeface.
+- Fonts: **DM Sans** only, with tabular numerals for money and columns
+  (`.metric`, `.summary-value`). `.font-display` and `.font-mono` remain as
+  aliases of it. Self-hosted via `@fontsource` — a Google Fonts request was a
+  network call at runtime in an app that makes none, and left an offline first
+  paint with no typeface.
 
 ### Appearance
 
@@ -830,6 +900,11 @@ from `ui.jsx`.
 ---
 
 ## Navigation — six entries, and the aliases behind them
+
+The six are **Home, Buckets, Activity, Insights, Goals, Settings.** Income is a
+tab of Buckets (`VIEW_ALIASES.income`), Accounts a tab of Settings
+(`VIEW_ALIASES.accounts`), and a bucket's own page (`categoryDetail`) is
+highlighted under Buckets in the nav.
 
 `NAV` in `App.jsx` is six items. Three of them are consolidated pages that render
 their old siblings as tabs, and each keeps a `viewTabs[pageId]` entry in App

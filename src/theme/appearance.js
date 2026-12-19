@@ -23,9 +23,9 @@ import { CUSTOM_PALETTE_ID, DEFAULT_PALETTE, paletteExists } from './palettes.js
 import { customPaletteModes, customPaletteVars, DEFAULT_CUSTOM, normaliseCustom } from './custom.js';
 
 export const THEME_MODES = [
-  { id: 'dark',   name: 'Dark' },
-  { id: 'system', name: 'System' },
   { id: 'light',  name: 'Light' },
+  { id: 'dark',   name: 'Dark' },
+  { id: 'system', name: 'Auto' },
 ];
 
 /**
@@ -67,7 +67,7 @@ export const MOTIONS = [
 ];
 
 export const DEFAULT_APPEARANCE = {
-  themeMode: 'dark',
+  themeMode: 'system',
   palette: DEFAULT_PALETTE,
   custom: DEFAULT_CUSTOM,
   surface: 'islands',

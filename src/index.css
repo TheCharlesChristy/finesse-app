@@ -1,9 +1,14 @@
 @import "tailwindcss";
 /* =====================================================================
    THE FINESSE DESIGN SYSTEM — core
-   Shared verbatim by Finesse (finance) and Finesse Fit. Everything between
-   the CORE BEGIN/END markers is identical in both repositories; each app's
-   own classes follow underneath it.
+   Shared verbatim by Finesse (finance) and Finesse Fit. Everything above the
+   app-specific marker is identical in both repositories; each app's own
+   classes follow underneath it.
+
+   The look is deliberately quiet: one typeface, flat surfaces separated by
+   hairlines rather than shadows, one accent used only where something can be
+   acted on or is on track, and numbers that are large because they matter
+   rather than decorated because they can be.
 
    Seven token layers, in cascade order. Each answers exactly one question,
    and each is driven by one `data-*` attribute on <html> that
@@ -28,16 +33,19 @@
 /* ── 1. Structure ──────────────────────────────────────────────────── */
 :root {
   --font-sans: "DM Sans", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
-  --font-display: "DM Serif Display", ui-serif, Georgia, "Times New Roman", serif;
-  --font-mono: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  /* One family. The old serif and monospace are aliases now, so a class that
+     still names them (`.font-display`, `.font-mono`) renders in the same
+     face with tabular figures instead of loading two more. */
+  --font-display: var(--font-sans);
+  --font-mono: var(--font-sans);
 
   /* Scales the corner radii. [data-corners] sets it; every radius derives. */
   --radius-scale: 1;
-  --radius-xs: calc(8px * var(--radius-scale));
-  --radius-sm: calc(11px * var(--radius-scale));
-  --radius-md: calc(14px * var(--radius-scale));
-  --radius-lg: calc(20px * var(--radius-scale));
-  --radius-xl: calc(26px * var(--radius-scale));
+  --radius-xs: calc(6px * var(--radius-scale));
+  --radius-sm: calc(9px * var(--radius-scale));
+  --radius-md: calc(12px * var(--radius-scale));
+  --radius-lg: calc(16px * var(--radius-scale));
+  --radius-xl: calc(22px * var(--radius-scale));
   --radius-full: 999px;
 
   /* Scales spacing and control heights. [data-density] sets it. */
@@ -45,23 +53,23 @@
   --gap-xs: calc(6px * var(--density-scale));
   --gap-sm: calc(10px * var(--density-scale));
   --gap: calc(16px * var(--density-scale));
-  --gap-lg: calc(26px * var(--density-scale));
-  --gap-xl: calc(36px * var(--density-scale));
-  --pad-card: calc(20px * var(--density-scale));
-  --pad-row: calc(13px * var(--density-scale));
+  --gap-lg: calc(28px * var(--density-scale));
+  --gap-xl: calc(40px * var(--density-scale));
+  --pad-card: calc(22px * var(--density-scale));
+  --pad-row: calc(14px * var(--density-scale));
 
   /* A control never drops below 40px, and never below 44px where a finger is
      the pointer — density is a preference, a missed tap is a defect. */
   --control-h: clamp(40px, calc(44px * var(--density-scale)), 58px);
   --control-h-sm: clamp(32px, calc(36px * var(--density-scale)), 46px);
 
-  --sidebar-w: 248px;
-  --tabbar-h: 62px;
-  --content-max: 1180px;
+  --sidebar-w: 232px;
+  --tabbar-h: 60px;
+  --content-max: 1080px;
   --shell-max: 1520px;
 
   /* The one number on a screen allowed to outrank everything else on it. */
-  --num-hero: clamp(3rem, 6.5vw, 4.6rem);
+  --num-hero: clamp(2.6rem, 6vw, 3.8rem);
 
   /* Motion. [data-motion="reduced"] and the OS setting both zero these. */
   --t-fast: 130ms;
@@ -310,7 +318,7 @@
   --card-bg: var(--surface);
   --card-bg-2: var(--surface-2);
   --card-border: var(--line);
-  --card-shadow: var(--shadow);
+  --card-shadow: var(--shadow-sm);
   --card-blur: none;
   --raised-bg: var(--surface-raised);
   --raised-border: var(--line);
@@ -456,20 +464,18 @@ input, select, textarea { font-size: max(16px, 1em); }
    titles, the wordmark — and never for data. The mono is for numbers that
    are read in columns or compared against each other, because tabular
    figures stop a total jittering as it counts up. */
-.font-display { font-family: var(--font-display); font-weight: 400; letter-spacing: -0.01em; }
-.font-mono { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
+.font-display { font-family: var(--font-display); font-weight: 600; letter-spacing: -0.02em; }
+.font-mono { font-variant-numeric: tabular-nums; }
 .num { font-variant-numeric: tabular-nums; }
 
 /* The app's one recurring typographic signature: a tracked small-caps label.
    It marks sections and card titles without an icon having to do the work. */
 .eyebrow {
   display: block;
-  font-size: 0.7rem;
-  font-weight: 700;
-  letter-spacing: 0.13em;
-  text-transform: uppercase;
+  font-size: 0.8rem;
+  font-weight: 500;
   color: var(--text-muted);
-  line-height: 1.3;
+  line-height: 1.35;
 }
 
 .muted { color: var(--text-muted); }
@@ -493,10 +499,10 @@ input, select, textarea { font-size: max(16px, 1em); }
 
 /* Numbers, three sizes. `.metric` is the workhorse; `.hero-num` is reserved for
    the single number a screen is actually about, and there is only ever one. */
-.metric { font-family: var(--font-mono); font-size: 1.55rem; line-height: 1.05; font-weight: 700; letter-spacing: -0.015em; font-variant-numeric: tabular-nums; }
-.metric-sm { font-family: var(--font-mono); font-size: 1.05rem; font-weight: 700; font-variant-numeric: tabular-nums; }
-.hero-num { font-family: var(--font-mono); font-size: var(--num-hero); line-height: 0.92; font-weight: 700; letter-spacing: -0.025em; font-variant-numeric: tabular-nums; }
-.hero-unit { font-family: var(--font-mono); font-size: 1.05rem; font-weight: 700; color: var(--text-muted); margin-left: 6px; }
+.metric { font-size: 1.5rem; line-height: 1.1; font-weight: 600; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
+.metric-sm { font-size: 1.05rem; font-weight: 600; font-variant-numeric: tabular-nums; }
+.hero-num { font-size: var(--num-hero); line-height: 1; font-weight: 600; letter-spacing: -0.035em; font-variant-numeric: tabular-nums; }
+.hero-unit { font-size: 1.05rem; font-weight: 600; color: var(--text-muted); margin-left: 6px; }
 
 /* ═══════════════════════════════════════════════════════════════════════
    SHELL
@@ -553,26 +559,25 @@ input, select, textarea { font-size: max(16px, 1em); }
 .sidebar {
   position: sticky;
   top: 20px;
-  height: calc(100dvh - 44px);
-  border-radius: var(--radius-xl);
-  padding: 20px 12px 16px;
+  height: calc(100dvh - 40px);
+  padding: 6px 4px 8px;
   display: flex;
   flex-direction: column;
-  gap: 18px;
+  gap: 20px;
   min-height: 0;
 }
 
 /* A wordmark, not an icon in a box: the display serif and the mono tag sit
    together here and nowhere else, which is what makes it read as a mark. */
-.brand { padding: 2px 8px 16px; border-bottom: 1px solid var(--line); }
-.brand-mark { display: flex; align-items: baseline; gap: 7px; line-height: 1; }
-.brand-word { font-size: 1.5rem; letter-spacing: -0.015em; }
-.brand-tag { font-family: var(--font-mono); font-size: 0.6rem; font-weight: 700; letter-spacing: 0.16em; color: var(--accent-ink); transform: translateY(-1px); }
-.brand-sub { margin-top: 7px; font-size: 0.78rem; color: var(--text-muted); }
+.brand { padding: 2px 10px 0; }
+.brand-mark { display: flex; align-items: center; gap: 8px; line-height: 1; }
+.brand-word { font-size: 1.2rem; letter-spacing: -0.03em; font-weight: 700; }
+.brand-tag { font-size: 0.68rem; font-weight: 600; color: var(--accent-ink); padding: 2px 7px; border-radius: var(--radius-full); background: var(--accent-soft); }
+.brand-sub { display: none; }
 
-.sidebar-section { padding: 0 4px 14px; border-bottom: 1px solid var(--line); display: grid; gap: 7px; }
-.sidebar-section .eyebrow { padding-left: 8px; }
-.sidebar-foot { margin-top: auto; padding: 12px 8px 0; border-top: 1px solid var(--line); font-size: 0.74rem; color: var(--text-muted); display: grid; gap: 4px; }
+.sidebar-section { padding: 0 2px; display: grid; gap: 6px; }
+.sidebar-section .eyebrow { padding-left: 10px; }
+.sidebar-foot { margin-top: auto; padding: 0 10px; font-size: 0.76rem; color: var(--text-muted); display: grid; gap: 3px; }
 
 .nav-list { display: grid; gap: 2px; flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; align-content: start; }
 .nav-item {
@@ -581,22 +586,21 @@ input, select, textarea { font-size: max(16px, 1em); }
   color: var(--text-secondary);
   display: flex;
   align-items: center;
-  gap: 11px;
+  gap: 12px;
   padding: 0 12px;
   text-align: left;
-  font-weight: 600;
-  font-size: 0.93rem;
+  font-weight: 500;
+  font-size: 0.95rem;
   transition: background var(--t-fast) var(--ease), color var(--t-fast) var(--ease);
 }
 .nav-item svg { flex: none; color: var(--text-muted); transition: color var(--t-fast) var(--ease); }
 .nav-item:hover { background: var(--surface-2); color: var(--text-primary); }
 .nav-item:hover svg { color: var(--text-secondary); }
-/* A solid fill for the current page. A tinted wash reads as hover everywhere
-   else in this system, so "where am I" gets the one loud flat colour. */
-.nav-item.active { background: var(--accent); color: var(--on-accent); font-weight: 700; }
-.nav-item.active svg { color: var(--on-accent); }
+/* The current page is the only thing on the rail that is tinted and in the
+   accent colour; everything else stays neutral so the eye lands there. */
+.nav-item.active { background: var(--accent-soft); color: var(--accent-ink); font-weight: 600; }
+.nav-item.active svg { color: var(--accent-ink); }
 .nav-item-badge { margin-left: auto; min-width: 20px; height: 20px; padding: 0 6px; border-radius: var(--radius-full); display: grid; place-items: center; font-size: 0.7rem; font-weight: 700; background: var(--accent-soft); color: var(--accent-ink); }
-.nav-item.active .nav-item-badge { background: color-mix(in srgb, var(--on-accent) 22%, transparent); color: var(--on-accent); }
 .nav-key { margin-left: auto; font-family: var(--font-mono); font-size: 0.68rem; color: var(--text-muted); opacity: 0; transition: opacity var(--t-fast) var(--ease); }
 .nav-item:hover .nav-key { opacity: 1; }
 .nav-item.active .nav-key { display: none; }
@@ -677,16 +681,16 @@ input, select, textarea { font-size: max(16px, 1em); }
 .page { display: grid; gap: var(--gap-lg); align-content: start; min-width: 0; max-width: var(--content-max); }
 .page-head {
   display: flex;
-  align-items: flex-end;
+  align-items: center;
   justify-content: space-between;
   gap: var(--gap-sm);
   flex-wrap: wrap;
-  padding: 0 2px 13px;
-  border-bottom: 1px solid var(--line-strong);
+  padding: 2px 2px 0;
 }
-.page-head-main { min-width: 0; display: grid; gap: 5px; }
-.page-title { font-family: var(--font-display); font-size: clamp(2.1rem, 3.6vw, 3.2rem); line-height: 1; margin: 0; letter-spacing: -0.02em; font-weight: 400; }
-.page-subtitle { margin: 0; color: var(--text-muted); font-size: 0.92rem; }
+.page-head-main { min-width: 0; display: grid; gap: 3px; }
+.page-head .eyebrow { display: none; }
+.page-title { font-size: clamp(1.6rem, 2.6vw, 2.1rem); line-height: 1.1; margin: 0; letter-spacing: -0.03em; font-weight: 700; }
+.page-subtitle { margin: 0; color: var(--text-muted); font-size: 0.9rem; }
 .page-actions { display: flex; align-items: center; gap: var(--gap-sm); flex-wrap: wrap; justify-content: flex-end; }
 
 /* ── Card header ───────────────────────────────────────────────────────
@@ -695,12 +699,12 @@ input, select, textarea { font-size: max(16px, 1em); }
    is what lets a dozen cards sit on one page without shouting over the
    numbers they contain. */
 .card-header { display: flex; align-items: center; justify-content: space-between; gap: var(--gap-sm); min-height: 22px; }
-.card-title { display: flex; align-items: center; gap: 8px; min-width: 0; font-weight: 700; font-size: 0.75rem; letter-spacing: 0.1em; text-transform: uppercase; color: var(--text-secondary); }
-.card-title > svg { flex: none; width: 15px; height: 15px; color: var(--text-muted); }
-.title-meta { color: var(--text-muted); font-size: 0.82rem; font-weight: 600; text-transform: none; letter-spacing: normal; }
-.section-heading { display: flex; align-items: center; gap: 8px; margin: 0; font-size: 0.92rem; font-weight: 700; color: var(--text-secondary); }
+.card-title { display: flex; align-items: center; gap: 8px; min-width: 0; font-weight: 600; font-size: 1rem; letter-spacing: -0.01em; color: var(--text-primary); margin: 0; }
+.card-title > svg { display: none; }
+.title-meta { color: var(--text-muted); font-size: 0.84rem; font-weight: 500; }
+.section-heading { display: flex; align-items: center; gap: 8px; margin: 0; font-size: 0.95rem; font-weight: 600; color: var(--text-primary); }
 .section-heading svg { color: var(--text-muted); }
-.card-footer { display: flex; flex-wrap: wrap; gap: 6px 18px; margin-top: 2px; padding-top: 12px; border-top: 1px solid var(--line); font-size: 0.86rem; }
+.card-footer { display: flex; flex-wrap: wrap; gap: 6px 18px; margin-top: 2px; padding-top: 14px; border-top: 1px solid var(--line); font-size: 0.86rem; color: var(--text-secondary); }
 
 /* ── Stats ─────────────────────────────────────────────────────────────
    Label above, number below, note under that. One component, because a
@@ -710,8 +714,8 @@ input, select, textarea { font-size: max(16px, 1em); }
 /* Three short figures in a narrow rail — without this they wrap two-and-one,
    which reads as a broken grid rather than a deliberate one. */
 .stat-grid.tight { grid-template-columns: repeat(auto-fit, minmax(min(100%, 86px), 1fr)); gap: var(--gap-sm); }
-.stat { min-width: 0; display: grid; gap: 3px; align-content: start; }
-.stat-value { font-family: var(--font-mono); font-size: clamp(1.25rem, 2.1vw, 1.6rem); font-weight: 700; line-height: 1.1; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
+.stat { min-width: 0; display: grid; gap: 4px; align-content: start; }
+.stat-value { font-size: clamp(1.25rem, 2.1vw, 1.6rem); font-weight: 600; line-height: 1.1; letter-spacing: -0.025em; font-variant-numeric: tabular-nums; }
 .stat-note { font-size: 0.78rem; color: var(--text-muted); }
 .stat-value.good { color: var(--good); }
 .stat-value.warn { color: var(--warn); }
@@ -726,30 +730,34 @@ input, select, textarea { font-size: max(16px, 1em); }
    Every repeating record in both apps is one of these: an optional leading
    mark, a main column that truncates, a trailing value that never does, and
    actions after it. */
-.list { display: grid; gap: 5px; min-width: 0; }
+.list { display: grid; gap: 0; min-width: 0; }
 .list > * { min-width: 0; }
+/* Rows are separated by a hairline rather than each sitting in a box of its
+   own: forty filled rectangles read as forty things, one ruled list as one. */
 .list-row {
   min-height: calc(var(--control-h) + 12px);
-  border-radius: var(--radius-md);
-  padding: var(--pad-row) 14px;
-  background: var(--card-bg-2);
-  border: 1px solid transparent;
+  padding: var(--pad-row) 6px;
+  background: transparent;
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  border-radius: 0;
   display: flex;
   align-items: center;
-  gap: 11px;
+  gap: 12px;
 }
-.list-row.compact { min-height: var(--control-h); padding: calc(var(--pad-row) * 0.7) 13px; }
+.list > .list-row:last-child { border-bottom: 0; }
+.list-row.compact { min-height: var(--control-h); padding: calc(var(--pad-row) * 0.6) 6px; }
 .list-row.stacked { display: grid; gap: 7px; align-items: stretch; }
 .list-row:is(button, a) { width: 100%; color: var(--text-primary); text-align: left; font: inherit; text-decoration: none; transition: background var(--t-fast) var(--ease), border-color var(--t-fast) var(--ease); }
-.list-row:is(button, a):hover { background: var(--surface-hover); }
+.list-row:is(button, a):hover { background: var(--surface-2); }
 .list-row:is(button, a):active { background: var(--surface-hover); }
-.list-row.selected { border-color: var(--accent-line); background: var(--accent-soft); }
-.list-lead { flex: none; display: grid; place-items: center; width: 34px; height: 34px; border-radius: var(--radius-sm); background: var(--accent-soft); color: var(--accent-ink); }
+.list-row.selected { background: var(--accent-soft); }
+.list-lead { flex: none; display: grid; place-items: center; width: 36px; height: 36px; border-radius: var(--radius-full); background: var(--surface-2); color: var(--text-secondary); }
 .list-dot { flex: none; width: 9px; height: 9px; border-radius: var(--radius-full); background: var(--accent); }
 .list-main { flex: 1; min-width: 0; display: grid; gap: 2px; }
 .list-main > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.list-title { font-weight: 600; font-size: 0.94rem; }
-.list-sub { font-size: 0.8rem; color: var(--text-muted); }
+.list-title { font-weight: 500; font-size: 0.95rem; }
+.list-sub { font-size: 0.82rem; color: var(--text-muted); }
 .list-trail { flex: none; text-align: right; display: grid; gap: 2px; justify-items: end; white-space: nowrap; }
 .list-actions { flex: none; display: flex; align-items: center; gap: 4px; }
 .list-note { padding: 4px 2px; font-size: 0.84rem; color: var(--text-muted); }
@@ -786,16 +794,16 @@ button.detail-row:hover { background: var(--surface-2); }
   align-items: center;
   justify-content: center;
   gap: 8px;
-  font-weight: 700;
+  font-weight: 600;
   font-size: 0.92rem;
   white-space: nowrap;
   transition: background var(--t-fast) var(--ease), border-color var(--t-fast) var(--ease),
               color var(--t-fast) var(--ease), transform var(--t-fast) var(--ease);
 }
 .btn-primary  { background: var(--accent); color: var(--on-accent); padding: 0 18px; }
-.btn-secondary { background: var(--surface-2); border-color: var(--line); padding: 0 15px; }
+.btn-secondary { background: transparent; border-color: var(--line-strong); padding: 0 15px; }
 .btn-danger   { background: var(--danger-soft); color: var(--danger); padding: 0 15px; }
-.btn-quiet    { background: transparent; border-color: var(--line-strong); color: var(--text-secondary); padding: 0 15px; }
+.btn-quiet    { background: transparent; border-color: transparent; color: var(--text-secondary); padding: 0 12px; }
 .btn-icon     { width: var(--control-h); padding: 0; flex: none; display: inline-grid; place-items: center; background: transparent; border-color: var(--line); color: var(--text-secondary); }
 
 .btn-primary:hover:not(:disabled) { background: var(--accent-hover); }
@@ -804,7 +812,7 @@ button.detail-row:hover { background: var(--surface-2); }
 .btn-icon:hover:not(:disabled) { background: var(--surface-hover); color: var(--text-primary); border-color: var(--line-strong); }
 .btn-danger:hover:not(:disabled) { background: color-mix(in srgb, var(--danger) 24%, transparent); }
 .btn-primary:active:not(:disabled), .btn-secondary:active:not(:disabled),
-.btn-danger:active:not(:disabled), .btn-quiet:active:not(:disabled), .btn-icon:active:not(:disabled) { transform: scale(0.975); }
+.btn-danger:active:not(:disabled), .btn-quiet:active:not(:disabled), .btn-icon:active:not(:disabled) { transform: translateY(1px); }
 
 .btn-sm { min-height: var(--control-h-sm); font-size: 0.84rem; padding: 0 12px; }
 .btn-icon.btn-sm { width: var(--control-h-sm); padding: 0; }
@@ -899,10 +907,10 @@ select.input option { background: var(--surface-raised); color: var(--text-prima
 
 /* Capped, because a two-way choice spread over a full-width card reads as two
    unrelated buttons rather than one control with two states. */
-.segmented { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 2px; max-width: 480px; padding: 3px; border-radius: var(--radius-sm); background: var(--surface-2); border: 1px solid var(--line); }
+.segmented { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 2px; max-width: 480px; padding: 3px; border-radius: var(--radius-sm); background: var(--surface-2); }
 .segmented button { min-height: var(--control-h-sm); border-radius: calc(var(--radius-sm) - 3px); background: transparent; color: var(--text-secondary); font-weight: 600; font-size: 0.86rem; display: inline-flex; align-items: center; justify-content: center; gap: 6px; transition: background var(--t-fast) var(--ease), color var(--t-fast) var(--ease); }
 .segmented button:hover:not(.active) { color: var(--text-primary); }
-.segmented button.active { background: var(--surface); color: var(--text-primary); box-shadow: var(--shadow-sm); }
+.segmented button.active { background: var(--surface-raised); color: var(--text-primary); box-shadow: var(--shadow-sm); font-weight: 600; }
 
 /* ── Tabs ──────────────────────────────────────────────────────────────
    The control on a consolidated page — a deliberately quieter echo of
@@ -912,24 +920,25 @@ select.input option { background: var(--surface-raised); color: var(--text-prima
 /* Sized to its labels, not to the page: four tabs stretched across a 1100px
    column put "Profile" 400px from "Appearance" and turn a segmented control
    into four separate buttons. It stretches only where the room runs out. */
-.tab-bar { display: flex; width: max-content; max-width: 100%; gap: 4px; padding: 4px; border-radius: var(--radius-md); background: var(--card-bg-2); border: 1px solid var(--line); overflow-x: auto; scrollbar-width: none; }
+.tab-bar { display: flex; width: 100%; gap: 4px; border-bottom: 1px solid var(--line); overflow-x: auto; scrollbar-width: none; }
 .tab-bar::-webkit-scrollbar { display: none; }
 .tab-pill {
   flex: 0 0 auto; display: inline-flex; align-items: center; justify-content: center; gap: 7px;
-  min-height: var(--control-h-sm); padding: 0 13px; border-radius: var(--radius-sm);
-  background: transparent; color: var(--text-secondary); font-weight: 600; font-size: 0.88rem;
-  white-space: nowrap; transition: background var(--t-fast) var(--ease), color var(--t-fast) var(--ease);
+  min-height: var(--control-h); padding: 0 14px; margin-bottom: -1px;
+  background: transparent; color: var(--text-muted); font-weight: 500; font-size: 0.93rem;
+  border-bottom: 2px solid transparent;
+  white-space: nowrap; transition: color var(--t-fast) var(--ease), border-color var(--t-fast) var(--ease);
 }
 .tab-pill svg { flex: none; }
-.tab-pill:hover:not(.active) { background: var(--surface-2); color: var(--text-primary); }
-.tab-pill.active { background: var(--accent); color: var(--on-accent); font-weight: 700; }
-.tab-pill.active svg { color: var(--on-accent); }
+.tab-pill:hover:not(.active) { color: var(--text-primary); }
+.tab-pill.active { color: var(--text-primary); border-bottom-color: var(--accent); font-weight: 600; }
+.tab-pill.active svg { color: var(--accent-ink); }
 
 /* ── Status, badges, progress ──────────────────────────────────────────── */
 .status-good, .status-warn, .status-danger, .status-info, .status-neutral {
   display: inline-flex; align-items: center; gap: 5px; flex: none; white-space: nowrap;
   min-height: 24px; padding: 0 9px; border-radius: var(--radius-full);
-  font-size: 0.75rem; font-weight: 700;
+  font-size: 0.76rem; font-weight: 600;
 }
 .status-good { color: var(--good); background: var(--good-soft); }
 .status-warn { color: var(--warn); background: var(--warn-soft); }
@@ -1003,13 +1012,13 @@ details > summary::-webkit-details-marker { color: var(--text-muted); }
 .modal-box:focus { outline: none; }
 .modal-header { flex: none; display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; padding: 20px var(--pad-card) 12px; }
 .modal-heading { min-width: 0; display: grid; gap: 3px; }
-.modal-title { font-family: var(--font-display); font-size: 1.7rem; margin: 0; font-weight: 400; line-height: 1.12; overflow-wrap: anywhere; }
+.modal-title { font-size: 1.3rem; margin: 0; font-weight: 700; letter-spacing: -0.02em; line-height: 1.2; overflow-wrap: anywhere; }
 .modal-subtitle { color: var(--text-muted); font-size: 0.84rem; }
 .modal-header-actions { flex: none; display: flex; align-items: center; gap: 6px; }
 .modal-body { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; padding: 2px var(--pad-card) var(--pad-card); display: grid; gap: var(--gap-sm); align-content: start; }
 .modal-body > * { min-width: 0; }
 /* Save stays reachable on a twenty-set workout or a forty-row import. */
-.modal-footer { flex: none; display: flex; align-items: center; justify-content: flex-end; gap: var(--gap-sm); flex-wrap: wrap; padding: 13px var(--pad-card); background: var(--raised-bg); border-top: 1px solid var(--line); }
+.modal-footer { flex: none; display: flex; align-items: center; justify-content: flex-end; gap: var(--gap-sm); flex-wrap: wrap; padding: 14px var(--pad-card); background: var(--raised-bg); border-top: 1px solid var(--line); }
 .modal-footer .spacer { flex: 1 1 auto; }
 /* A footer row that wants the whole width — a rest timer, a validation note,
    a "3 sets without reps will be skipped" warning above the buttons. */
@@ -1091,7 +1100,7 @@ details > summary::-webkit-details-marker { color: var(--text-muted); }
      a crescent hanging off the side. */
   padding: calc(11px * var(--density-scale)) calc(14px * var(--density-scale));
   border-radius: var(--radius-lg); font-weight: 600; font-size: 0.9rem;
-  box-shadow: var(--raised-shadow), inset 3px 0 0 var(--tone, var(--accent));
+  box-shadow: var(--raised-shadow);
   animation: toast-in var(--t-base) var(--ease);
 }
 .toast.good { --tone: var(--good); }
@@ -1112,7 +1121,7 @@ details > summary::-webkit-details-marker { color: var(--text-muted); }
    An inline message attached to the thing it is about. Toned by a modifier
    rather than by a colour written at the call site. */
 /* Same reasoning as the toast: the tone bar is an inset shadow, not a border. */
-.banner { display: flex; align-items: center; gap: 12px 15px; flex-wrap: wrap; box-shadow: var(--card-shadow), inset 3px 0 0 var(--tone, var(--line-strong)); }
+.banner { display: flex; align-items: center; gap: 12px 15px; flex-wrap: wrap; background: color-mix(in srgb, var(--tone, var(--text-muted)) 8%, var(--card-bg)); border-color: color-mix(in srgb, var(--tone, var(--line-strong)) 30%, transparent); box-shadow: none; }
 .banner > svg { flex: none; color: var(--text-muted); }
 .banner-text { flex: 1; min-width: 190px; display: grid; gap: 2px; }
 .banner-text strong { font-size: 0.93rem; }
@@ -1128,7 +1137,7 @@ details > summary::-webkit-details-marker { color: var(--text-muted); }
 .banner.danger > svg { color: var(--danger); }
 .banner.accent { --tone: var(--accent); }
 .banner.accent > svg { color: var(--accent-ink); }
-.banner.compact { gap: 10px; padding: 10px 13px; border-radius: var(--radius-sm); background: var(--card-bg-2); border: 0; box-shadow: inset 3px 0 0 var(--tone, var(--line-strong)); flex-wrap: nowrap; }
+.banner.compact { gap: 10px; padding: 10px 13px; border-radius: var(--radius-sm); flex-wrap: nowrap; }
 .banner.compact .banner-text { min-width: 0; font-size: 0.85rem; }
 
 /* ── Tables ────────────────────────────────────────────────────────────
@@ -1137,7 +1146,7 @@ details > summary::-webkit-details-marker { color: var(--text-muted); }
 .table-wrap { overflow-x: auto; border-radius: var(--radius-md); border: 1px solid var(--line); -webkit-overflow-scrolling: touch; }
 .table { width: 100%; border-collapse: collapse; font-size: 0.87rem; }
 .table th, .table td { padding: 9px 12px; text-align: left; border-bottom: 1px solid var(--line); vertical-align: middle; }
-.table th { position: sticky; top: 0; z-index: 1; background: var(--surface-2); font-size: 0.72rem; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: var(--text-muted); white-space: nowrap; }
+.table th { position: sticky; top: 0; z-index: 1; background: var(--surface-2); font-size: 0.8rem; font-weight: 600; color: var(--text-muted); white-space: nowrap; }
 .table tbody tr:last-child td { border-bottom: 0; }
 .table tbody tr:hover td { background: var(--surface-2); }
 .table .num-cell { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
@@ -1169,6 +1178,34 @@ details > summary::-webkit-details-marker { color: var(--text-muted); }
 .swatches { display: inline-flex; flex: none; gap: 3px; padding: 3px; border-radius: var(--radius-full); background: var(--bg); border: 1px solid var(--line-strong); }
 .swatches i { width: 12px; height: 12px; border-radius: var(--radius-full); }
 .swatches.lg i { width: 15px; height: 15px; }
+
+/* The accent picker: a row of round swatches. Each one carries its own
+   data-palette/data-theme, so `var(--accent)` inside it resolves to the palette
+   it stands for — never a hard-coded copy that could drift from the real one. */
+.swatch-row { display: flex; flex-wrap: wrap; gap: 10px; }
+.swatch {
+  position: relative; width: 36px; height: 36px; border-radius: var(--radius-full);
+  background: var(--accent); border: 0; padding: 0; cursor: pointer;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text-primary) 14%, transparent);
+  transition: transform var(--t-fast) var(--ease);
+}
+.swatch::before {
+  /* the page colour of the palette, as a quarter-disc, so a swatch says what the
+     background will be as well as the accent */
+  content: ""; position: absolute; inset: 0; border-radius: inherit;
+  background: linear-gradient(135deg, transparent 54%, var(--bg) 54%);
+}
+.swatch:hover { transform: scale(1.06); }
+.swatch[aria-checked="true"] { box-shadow: 0 0 0 2px var(--bg), 0 0 0 4px var(--text-primary); }
+.swatch-custom { background: conic-gradient(from 90deg, var(--accent), var(--accent-2), var(--accent-3), var(--accent-4), var(--accent)); }
+.swatch-custom::before { display: none; }
+
+/* A collapsed group of rarely-needed settings. */
+.disclosure > summary { list-style: none; display: flex; align-items: center; justify-content: space-between; gap: var(--gap-sm); min-height: var(--control-h); cursor: pointer; }
+.disclosure > summary::-webkit-details-marker { display: none; }
+.disclosure-chevron { flex: none; color: var(--text-muted); transition: transform var(--t-base) var(--ease); }
+.disclosure[open] .disclosure-chevron { transform: rotate(180deg); }
+.disclosure-body { margin-top: var(--gap); padding-top: var(--gap); border-top: 1px solid var(--line); }
 
 /* A real card, at a fifth of the size, wearing the option it stands for. */
 .theme-card {
@@ -1229,7 +1266,7 @@ details > summary::-webkit-details-marker { color: var(--text-muted); }
 .action-tiles { display: grid; grid-template-columns: minmax(0, 1.4fr) repeat(auto-fit, minmax(0, 1fr)); gap: var(--gap); }
 .action-tile {
   display: flex; align-items: center; gap: 14px; text-align: left;
-  min-height: 74px; padding: 16px 18px; border-radius: var(--radius-lg);
+  min-height: 68px; padding: 14px 18px; border-radius: var(--radius-lg);
   background: var(--card-bg); border: 1px solid var(--card-border); box-shadow: var(--card-shadow);
   -webkit-backdrop-filter: var(--card-blur); backdrop-filter: var(--card-blur);
   color: var(--text-primary);
@@ -1253,7 +1290,7 @@ details > summary::-webkit-details-marker { color: var(--text-muted); }
    ledger rows beside it. This replaced four identical stat cards in both
    apps: four equal cards say "these all matter the same", which is never
    what a screen means. */
-.hero { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: var(--gap-xl); align-items: center; padding: calc(var(--pad-card) * 1.35); }
+.hero { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: var(--gap-xl); align-items: center; padding: calc(var(--pad-card) * 1.2); }
 .hero-ring { position: relative; flex: none; display: grid; place-items: center; }
 .hero-ring svg { display: block; }
 .hero-ring-center { position: absolute; inset: 0; display: grid; place-items: center; align-content: center; text-align: center; gap: 1px; padding: 0 20px; }
@@ -1267,9 +1304,9 @@ details > summary::-webkit-details-marker { color: var(--text-muted); }
 /* Capped for the same reason a paragraph is: a 700px bar for a 0% value gives
    the eye nothing to measure against and pushes the number off to the horizon. */
 .ledger { display: grid; gap: var(--gap); align-content: center; min-width: 0; max-width: 560px; }
-.ledger-row { display: grid; grid-template-columns: 74px minmax(0, 1fr) auto; align-items: center; gap: 14px; min-width: 0; }
+.ledger-row { display: grid; grid-template-columns: 84px minmax(0, 1fr) auto; align-items: center; gap: 14px; min-width: 0; }
 .ledger-row .eyebrow { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ledger-value { justify-self: end; white-space: nowrap; font-family: var(--font-mono); font-weight: 700; font-variant-numeric: tabular-nums; }
+.ledger-value { justify-self: end; white-space: nowrap; font-weight: 600; font-variant-numeric: tabular-nums; }
 .ledger-unit { color: var(--text-muted); font-weight: 600; font-size: 0.76rem; margin-left: 3px; }
 
 /* ── Toolbar ───────────────────────────────────────────────────────────
@@ -1318,53 +1355,59 @@ details > summary::-webkit-details-marker { color: var(--text-muted); }
 @media (max-width: 860px) {
   :root { --gap-lg: calc(20px * var(--density-scale)); }
 
-  .app { grid-template-columns: 1fr; gap: 16px; padding: max(14px, env(safe-area-inset-top)) 14px calc(var(--tabbar-h) + 30px + env(safe-area-inset-bottom)); }
+  .app { grid-template-columns: 1fr; gap: 16px; padding: max(16px, env(safe-area-inset-top)) 16px calc(var(--tabbar-h) + 28px + env(safe-area-inset-bottom)); }
   .sidebar { display: none; }
 
-  /* The tab bar is a floating island, not a docked bar: it keeps the app's
-     own surface language instead of borrowing the browser's, and the gap
-     underneath it is where the home indicator lives. Five slots maximum —
-     a sixth makes every target too narrow to hit without aiming. */
+  /* A docked bar, not a floating island: it sits on the page edge where the
+     thumb already is, and a flat top rule is all the chrome it needs. Five
+     slots maximum — a sixth makes every target too narrow to hit. */
   .tabbar {
     display: grid;
     grid-auto-flow: column;
     grid-auto-columns: 1fr;
     position: fixed;
-    left: 12px; right: 12px;
-    bottom: max(12px, env(safe-area-inset-bottom));
+    left: 0; right: 0; bottom: 0;
     z-index: 45;
-    height: var(--tabbar-h);
-    border-radius: var(--radius-xl);
-    padding: 6px;
+    min-height: var(--tabbar-h);
+    padding: 6px 6px max(6px, env(safe-area-inset-bottom));
     gap: 2px;
+    border-radius: 0;
+    border: 0;
+    border-top: 1px solid var(--line);
+    box-shadow: none;
+    background: color-mix(in srgb, var(--bg) 94%, transparent);
+    -webkit-backdrop-filter: blur(14px);
+    backdrop-filter: blur(14px);
   }
   .tab-item {
-    border-radius: calc(var(--radius-xl) - 8px);
+    border-radius: var(--radius-sm);
     background: transparent;
     color: var(--text-muted);
-    display: grid; place-items: center; align-content: center; gap: 2px;
-    font-size: 0.66rem; font-weight: 700; letter-spacing: 0.01em;
-    transition: background var(--t-fast) var(--ease), color var(--t-fast) var(--ease);
+    display: grid; place-items: center; align-content: center; gap: 3px;
+    min-height: 48px;
+    font-size: 0.68rem; font-weight: 600;
+    transition: color var(--t-fast) var(--ease);
   }
   .tab-item span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .tab-item:active { background: var(--surface-2); }
-  .tab-item.active { color: var(--on-accent); background: var(--accent); }
-  .tab-item.active svg { color: var(--on-accent); }
+  .tab-item.active { color: var(--accent-ink); }
+  .tab-item.active svg { color: var(--accent-ink); }
 
   .more-scrim { display: block; position: fixed; inset: 0; z-index: 44; background: var(--scrim); animation: fade-in var(--t-fast) var(--ease); }
   .more-sheet {
     display: block; position: fixed; left: 12px; right: 12px;
-    bottom: calc(var(--tabbar-h) + max(12px, env(safe-area-inset-bottom)) + 8px);
+    bottom: calc(var(--tabbar-h) + env(safe-area-inset-bottom) + 10px);
     z-index: 46; border-radius: var(--radius-xl); padding: 7px;
     animation: sheet-in var(--t-base) var(--ease);
   }
 
-  .toast-stack { bottom: calc(var(--tabbar-h) + max(12px, env(safe-area-inset-bottom)) + 10px); }
+  .toast-stack { bottom: calc(var(--tabbar-h) + env(safe-area-inset-bottom) + 12px); }
 
   .page { gap: var(--gap); }
-  .page-head { align-items: flex-start; flex-direction: column; gap: 12px; }
-  .page-actions { justify-content: flex-start; width: 100%; }
-  .page-title { font-size: 2.15rem; }
+  .page-head { align-items: center; flex-wrap: wrap; gap: 12px; }
+  .page-head-main { flex: 1 1 auto; }
+  .page-actions { justify-content: flex-end; }
+  .page-title { font-size: 1.7rem; }
 
   .form-grid, .form-grid-3 { grid-template-columns: 1fr; }
   .grid-auto, .grid-2, .grid-3 { grid-template-columns: 1fr; }
@@ -1384,8 +1427,7 @@ details > summary::-webkit-details-marker { color: var(--text-muted); }
   .scroll-region { max-height: none !important; overflow-y: visible; }
 
   .table th, .table td { padding: 8px 10px; }
-  .tab-bar { width: auto; }
-  .tab-pill { flex: 1 0 auto; padding: 0 11px; font-size: 0.84rem; }
+  .tab-pill { flex: 1 0 auto; padding: 0 12px; font-size: 0.9rem; }
   .segmented { max-width: none; }
   /* Labels beat icons when four tabs have to fit an iPhone: a tab bar that
      scrolls to reveal half a word reads as a bug, not an affordance. */
@@ -1394,9 +1436,9 @@ details > summary::-webkit-details-marker { color: var(--text-muted); }
 }
 
 @media (max-width: 430px) {
-  .page-title { font-size: 1.95rem; }
+  .page-title { font-size: 1.55rem; }
   .stat-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .tab-item { font-size: 0.62rem; }
+  .tab-item { font-size: 0.64rem; }
   .btn-primary, .btn-secondary, .btn-danger, .btn-quiet { padding-inline: 13px; }
   .modal-footer > button { flex: 1 1 100%; }
 }
@@ -1438,24 +1480,39 @@ details > summary::-webkit-details-marker { color: var(--text-muted); }
    and is still built only from the tokens above.
    ═══════════════════════════════════════════════════════════════════════ */
 
-/* ── Dashboard ─────────────────────────────────────────────────────────
-   Safe-to-spend is the question this app exists to answer, so it gets the
-   one accented card on the page and the only number at hero size. */
-.safe-to-spend { display: flex; align-items: center; justify-content: space-between; gap: var(--gap-lg); flex-wrap: wrap; padding: calc(var(--pad-card) * 1.15); border-color: var(--accent-line); }
-.safe-to-spend-main { min-width: 0; display: grid; gap: 4px; }
-.safe-to-spend-reserved { flex: none; display: grid; gap: 3px; padding: 12px 14px; border-radius: var(--radius-md); background: var(--card-bg-2); font-size: 0.8rem; }
+/* ── Home & buckets ────────────────────────────────────────────────────
+   One number leads the page; the rest is ruled lists. A bucket is a row, not
+   a card, so thirty of them read as one list. */
+.hero-block { display: grid; gap: 6px; padding: var(--pad-card) 0 4px; }
+.hero-block .hero-num { color: var(--text-primary); }
+.hero-block .hero-num.good { color: var(--good); }
+.hero-block .hero-num.bad { color: var(--danger); }
+.hero-sub { color: var(--text-muted); font-size: 0.88rem; }
+.facts { display: flex; flex-wrap: wrap; gap: var(--gap-sm) var(--gap-lg); padding-top: var(--gap-sm); }
+.fact { display: grid; gap: 1px; min-width: 0; }
+.fact-label { color: var(--text-muted); font-size: 0.78rem; }
+.fact-value { font-weight: 600; font-size: 1.02rem; font-variant-numeric: tabular-nums; }
+.fact-value.bad { color: var(--danger); }
 
-.summary-card { padding: var(--pad-card); display: grid; gap: var(--gap); }
-.summary-bars { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr)); gap: var(--gap); }
-.summary-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr)); gap: var(--gap-lg); align-items: start; }
-.summary-value { font-family: var(--font-mono); font-size: clamp(1.5rem, 2.6vw, 1.95rem); line-height: 1.05; font-weight: 700; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
+.bucket-row { align-items: stretch; }
+.bucket-row-top { align-items: center; gap: 12px; }
+.bucket-balance { flex: none; display: grid; justify-items: end; gap: 1px; text-align: right; }
+.bucket-balance .metric-sm { font-size: 1rem; }
+.section-head { display: flex; align-items: center; justify-content: space-between; gap: var(--gap-sm); flex-wrap: wrap; }
+.section-head h2 { font-size: 1rem; font-weight: 600; margin: 0; }
 
-.income-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--gap-sm); align-items: center; padding: 12px 14px; border-radius: var(--radius-md); background: var(--card-bg-2); }
+.ledger-amount { font-variant-numeric: tabular-nums; font-weight: 600; white-space: nowrap; }
+.ledger-amount.in { color: var(--good); }
+.ledger-amount.out { color: var(--text-primary); }
+
+.income-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--gap-sm); align-items: center; padding: var(--pad-row) 6px; border-bottom: 1px solid var(--line); }
+.income-row:last-child { border-bottom: 0; }
 .income-main { min-width: 0; display: grid; gap: 3px; }
 .income-progress { max-width: 260px; }
 .income-side, .income-actions { display: flex; align-items: center; gap: 8px; }
+@media (max-width: 700px) { .income-row { grid-template-columns: 1fr; } .income-side { justify-content: space-between; flex-wrap: wrap; } }
 
-.cycle-compare-row { display: grid; grid-template-columns: minmax(120px, 1fr) auto auto; gap: 12px; align-items: center; padding: 9px 12px; border-radius: var(--radius-sm); background: var(--card-bg-2); }
+.cycle-compare-row { display: grid; grid-template-columns: minmax(120px, 1fr) auto auto; gap: 12px; align-items: center; padding: 8px 6px; border-bottom: 1px solid var(--line); }
 
 /* ── Calendar ──────────────────────────────────────────────────────────
    A month grid is the one place in either app where a fixed seven-column

@@ -51,10 +51,10 @@ export default function VariablesSettings({ variables = [], onAddVariable, onUpd
         <CardTitle as="h2">Variables</CardTitle>
       </div>
       <div style={{ color: 'var(--text-muted)', fontSize: 13, marginBottom: 14, lineHeight: 1.7 }}>
-        Named values you can reference in category allowance formulas with{' '}
+        Named values you can reference in bucket fill formulas with{' '}
         <span style={codeStyle}>$name</span>. Set{' '}
         <span style={codeStyle}>$salary = 2500</span>, use{' '}
-        <span style={codeStyle}>$salary * 0.2</span> as an allowance, and it follows the
+        <span style={codeStyle}>$salary * 0.2</span> as a fill, and it follows the
         variable whenever you change it. Letters, numbers and underscores only — no spaces.
       </div>
 

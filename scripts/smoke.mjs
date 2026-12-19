@@ -23,8 +23,9 @@ function findChromium() {
   if (!existsSync(root)) return undefined;
   const dir = readdirSync(root).find(name => /^chromium-\d+$/.test(name));
   if (!dir) return undefined;
-  const bin = join(root, dir, 'chrome-linux', 'chrome');
-  return existsSync(bin) ? bin : undefined;
+  return ['chrome-linux64', 'chrome-linux']
+    .map(folder => join(root, dir, folder, 'chrome'))
+    .find(bin => existsSync(bin));
 }
 
 /**
@@ -91,8 +92,10 @@ const PAGE_OF = {
   Budget: 'Insights',
   History: 'Insights',
   'Looking Back': 'Insights',
-  Goals: 'Goals & Wishlist',
-  Wishlist: 'Goals & Wishlist',
+  Goals: 'Goals',
+  Wishlist: 'Goals',
+  Income: 'Buckets',
+  Accounts: 'Settings',
 };
 
 // Long enough to be a passphrase rather than a PIN, which is what puts the
@@ -198,43 +201,52 @@ const afterWizard = await page.locator('body').innerText();
 if (!afterWizard.includes('Salary')) errors.push('wizard did not create the income');
 step('wizard creates the income');
 
-await page.getByRole('button', { name: '+ Category' }).click();
+await page.getByRole('button', { name: 'Bucket', exact: true }).click();
 await page.getByRole('dialog').waitFor();
 await page.getByLabel('Name').fill('Groceries');
 await page.locator('input[placeholder*="300"]').fill('400');
 await page.evaluate(() => { window.__failIndexedDbStores = ['categories']; });
-await page.getByRole('button', { name: 'Add Category', exact: true }).click();
-await page.getByRole('dialog').getByText(/Could not save the category/).waitFor({ timeout: 5000 });
+await page.getByRole('button', { name: 'Create bucket', exact: true }).click();
+await page.getByRole('dialog').getByText(/Could not save the bucket/).waitFor({ timeout: 5000 });
 if (await page.getByLabel('Name').inputValue() !== 'Groceries') errors.push('failed category save discarded the entered name');
 const categoryWriteRejections = await page.evaluate(() => window.__smokeUnhandledRejections.length);
 if (categoryWriteRejections) errors.push(`failed category save caused ${categoryWriteRejections} unhandled rejection(s)`);
 await page.evaluate(() => { window.__failIndexedDbStores = []; });
-await page.getByRole('button', { name: 'Add Category', exact: true }).click();
+await page.getByRole('button', { name: 'Create bucket', exact: true }).click();
 await page.getByRole('dialog').waitFor({ state: 'detached' });
 step('category added and funded');
 
-await page.getByRole('button', { name: '+ Log Expense' }).click();
+await page.getByRole('button', { name: 'Expense', exact: true }).click();
 await page.getByRole('dialog').waitFor();
 await page.getByLabel('Amount (£)').fill('25.50');
 await page.getByLabel('Note / merchant').fill('Tesco');
 await page.getByRole('button', { name: 'Add Expense', exact: true }).click();
 await page.getByRole('dialog').waitFor({ state: 'detached' });
-await page.getByText('Recent Transactions').waitFor({ timeout: 5000 });
+await page.getByRole('heading', { name: 'Recent' }).waitFor({ timeout: 5000 });
 step('expense logged');
 
 const body = await page.locator('body').innerText();
-for (const expected of ['£2,000.00', '£400.00 allocated', '£1,600.00 unallocated', '£374.50', 'Tesco']) {
-  if (!shows(body, expected)) errors.push(`dashboard missing: ${expected}`);
+for (const expected of ['£374.50', 'Tesco', 'Groceries']) {
+  if (!shows(body, expected)) errors.push(`home missing: ${expected}`);
 }
-step('dashboard totals reconcile (2000 income − 400 allocated, 374.50 left of 400)');
+await go('Income');
+const incomeBody = await page.locator('body').innerText();
+for (const expected of ['£2,000.00', '£400.00 filling buckets', '£1,600.00 free']) {
+  if (!shows(incomeBody, expected)) errors.push(`income tab missing: ${expected}`);
+}
+step('home and income reconcile (2000 income − 400 filling buckets, 374.50 left of 400)');
 
-for (const name of ['Accounts', 'Activity', 'Insights', 'Goals & Wishlist', 'Settings', 'Dashboard']) {
+for (const name of ['Buckets', 'Activity', 'Insights', 'Goals', 'Settings', 'Home']) {
   await navigate(name);
   await page.waitForTimeout(350);
   const heading = await page.locator('h1').innerText();
   if (!heading.includes(name)) errors.push(`view "${name}" did not render (h1 was "${heading}")`);
 }
 step('all 6 views render');
+
+await go('Accounts');
+if (!shows(await page.locator('body').innerText(), 'Transfer')) errors.push('accounts tab did not render');
+step('accounts live inside Settings');
 
 // And every tab within them — a consolidated page that renders its first tab
 // and throws on the third is exactly what this script exists to catch.
@@ -256,16 +268,34 @@ for (const [name, marker] of [
 step('all 9 tabs render inside their pages');
 
 // Back to where the walkthrough continues from.
-await navigate('Dashboard');
+await navigate('Home');
 await page.waitForTimeout(400);
 
-await page.getByRole('button', { name: 'Adjust Groceries' }).click();
+await navigate('Buckets');
+await page.waitForTimeout(300);
+await page.getByRole('tab', { name: 'Buckets', exact: true }).click();
+await page.getByRole('button', { name: 'Move money' }).click();
 await page.getByRole('dialog').waitFor();
-const adjust = await page.getByRole('dialog').innerText();
-if (!shows(adjust, 'Spare income')) errors.push('adjust modal: no spare-income source offered');
-if (!adjust.includes('£1,600.00')) errors.push(`adjust modal: wrong free pool\n${adjust}`);
-await page.getByRole('button', { name: 'Close' }).click();
-step('adjust-budget pool computed per income source');
+const moveText = await page.getByRole('dialog').innerText();
+if (!shows(moveText, 'Outside the buckets')) errors.push('move-money modal: no outside source offered');
+await page.getByRole('button', { name: 'Cancel' }).click();
+await page.getByRole('dialog').waitFor({ state: 'detached' });
+step('move-money modal opens from Buckets');
+
+// The bucket editor: a bucket either keeps what is left (with an optional cap)
+// or empties each period, and an emptying one can hand its spare money on.
+await page.getByRole('button', { name: 'Bucket', exact: true }).click();
+await page.getByRole('dialog').waitFor();
+const editor = page.getByRole('dialog');
+if (!shows(await editor.innerText(), 'debt always carries')) errors.push('bucket editor does not say that debt always carries');
+await editor.getByRole('radio', { name: 'Keep what’s left' }).click();
+if (!(await editor.getByLabel('Stop at (optional)').count())) errors.push('keep mode offers no cap');
+await editor.getByRole('radio', { name: 'Empty it' }).click();
+if (await editor.getByLabel('Stop at (optional)').count()) errors.push('empty mode still offers a cap');
+if (!(await editor.getByLabel('Spare money goes to').count())) errors.push('empty mode offers no place for spare money to go');
+await page.getByRole('button', { name: 'Cancel' }).click();
+await page.getByRole('dialog').waitFor({ state: 'detached' });
+step('bucket editor switches between keep (with a cap) and empty (with a spare-money target)');
 
 // ── Fast capture ─────────────────────────────────────────────────────────
 
@@ -281,7 +311,7 @@ if (!(await page.locator('h1').innerText()).includes('Insights')) {
 step('command palette navigates');
 
 // Merchant memory: typing a known merchant should re-suggest its category.
-await navigate('Dashboard');
+await navigate('Home');
 await page.waitForTimeout(300);
 await page.keyboard.press('a'); // shortcut
 await page.getByRole('dialog').waitFor({ timeout: 5000 });
@@ -316,27 +346,27 @@ if (!afterRefund.includes('£386.50')) {
 step('refund reduces spend and credits the account');
 
 // Split: one purchase across two categories, as separate linked rows.
-await page.getByRole('button', { name: '+ Category' }).click();
+await page.getByRole('button', { name: 'Bucket', exact: true }).click();
 await page.getByRole('dialog').waitFor();
 await page.getByLabel('Name').fill('Fun');
 await page.locator('input[placeholder*="300"]').fill('200');
-await page.getByRole('button', { name: 'Add Category', exact: true }).click();
+await page.getByRole('button', { name: 'Create bucket', exact: true }).click();
 await page.getByRole('dialog').waitFor({ state: 'detached' });
 
 if (process.env.SMOKE_MOBILE === '1') {
-  await page.getByRole('button', { name: '+ Log Expense' }).click();
+  await page.getByRole('button', { name: 'Expense', exact: true }).click();
 } else {
   await page.keyboard.press('a');
 }
 await page.getByRole('dialog').waitFor();
 await page.getByLabel('Amount (£)').fill('50');
 await page.getByLabel('Note / merchant').fill('Big shop');
-await page.getByRole('button', { name: 'Split across categories' }).click();
+await page.getByRole('button', { name: 'Split across buckets' }).click();
 await page.getByRole('button', { name: 'Add part' }).click();
 const splitAmounts = page.getByLabel(/^Split part \d+ amount$/);
 await splitAmounts.nth(0).fill('30');
 await splitAmounts.nth(1).fill('20');
-const splitCats = page.getByLabel(/^Split part \d+ category$/);
+const splitCats = page.getByLabel(/^Split part \d+ bucket$/);
 await splitCats.nth(0).click();
 await page.getByRole('option', { name: /Groceries/ }).first().click();
 await splitCats.nth(1).click();
@@ -354,7 +384,7 @@ step('split writes one row per category, tagged as a split');
 
 // ── Insight ──────────────────────────────────────────────────────────────
 
-await navigate('Dashboard');
+await navigate('Home');
 await page.waitForTimeout(400);
 // innerText reflects CSS text-transform, so this label comes back uppercased.
 const dash = await page.locator('body').innerText();
@@ -363,23 +393,23 @@ if (!/safe to spend today\s*\n?£/i.test(dash)) errors.push('safe-to-spend shows
 step('safe-to-spend hero renders');
 
 // Category drill-down: tapping a category opens its own page.
-await page.getByRole('button', { name: 'Groceries', exact: true }).first().click();
+await page.getByRole('button', { name: /^Groceries/ }).first().click();
 await page.waitForTimeout(500);
 const detail = await page.locator('body').innerText();
 if (!(await page.locator('h1').innerText()).includes('Groceries')) {
   errors.push('category drill-down did not open');
 }
-for (const expected of ['Left this cycle', 'Safe per day', 'Transactions', 'Where It Went']) {
+for (const expected of ['In this bucket', 'Safe per day', 'Spending', 'Where it went']) {
   if (!shows(detail, expected)) errors.push(`category detail missing: ${expected}`);
 }
 step('category drill-down shows cycle stats, merchants and transactions');
 
-await page.getByRole('button', { name: 'Back to Dashboard' }).click();
+await page.getByRole('button', { name: 'Back to buckets' }).click();
 await page.waitForTimeout(400);
-if (!(await page.locator('h1').innerText()).includes('Dashboard')) {
-  errors.push('back from category detail did not return to the Dashboard');
+if (!(await page.locator('h1').innerText()).includes('Buckets')) {
+  errors.push('back from a bucket did not return to Buckets');
 }
-step('drill-down returns to the Dashboard');
+step('drill-down returns to Buckets');
 
 // Insights is four tabs, so a card being absent from the default view is no
 // longer a failure — but each tab still has to render its own.
@@ -425,7 +455,7 @@ if (!/25%/.test(contributed)) errors.push('goal progress percentage wrong');
 step('contribution recorded as an earmark');
 
 // Pending savings are held back from safe-to-spend.
-await navigate('Dashboard');
+await navigate('Home');
 await page.waitForTimeout(500);
 const dashWithGoal = await page.locator('body').innerText();
 if (!/savings/i.test(dashWithGoal)) {
@@ -569,7 +599,7 @@ step('storage, privacy and budget cards render on their own tabs');
 
 // A default expense category, so imported rows that match no rule still have
 // somewhere to go — and so this exercises the defaultCategoryId path.
-await page.getByRole('combobox', { name: 'Default expense category' }).click();
+await page.getByRole('combobox', { name: 'Default bucket' }).click();
 await page.getByRole('option', { name: /Groceries/ }).first().click();
 await page.waitForTimeout(400);
 if (!/Groceries/.test(await page.locator('body').innerText())) {
@@ -782,7 +812,8 @@ const cardShadow = () => page.evaluate(() => {
 });
 
 const beforeAccent = await paintedAccent();
-await page.getByRole('button', { name: /^Ember/ }).click();
+await page.getByText('More ways to make it yours').click(); // the disclosure holds finishes and the rest
+await page.getByRole('radio', { name: 'Ember', exact: true }).click();
 await page.waitForTimeout(400);
 if (await paintedAccent() === beforeAccent) errors.push('choosing a palette did not repaint --accent');
 if (await page.evaluate(() => document.documentElement.dataset.palette) !== 'ember') {
@@ -800,7 +831,7 @@ await page.waitForTimeout(300);
 
 // A custom palette has no stylesheet block; its tokens are written inline.
 const beforeCustom = await paintedBg();
-await page.getByRole('button', { name: /^Custom/ }).click();
+await page.getByRole('radio', { name: 'Custom', exact: true }).click();
 await page.waitForTimeout(400);
 if (await paintedBg() === beforeCustom) errors.push('the custom palette did not repaint the page');
 if (!(await page.evaluate(() => document.documentElement.style.getPropertyValue('--accent')))) {
@@ -809,7 +840,7 @@ if (!(await page.evaluate(() => document.documentElement.style.getPropertyValue(
 
 // …and switching back has to clear them again, or the inline value outranks
 // every [data-palette] block for good.
-await page.getByRole('button', { name: /^Tide/ }).click();
+await page.getByRole('radio', { name: 'Tide', exact: true }).click();
 await page.waitForTimeout(400);
 if (await page.evaluate(() => document.documentElement.style.getPropertyValue('--accent'))) {
   errors.push('inline custom tokens survived a switch back to a curated palette');
@@ -969,7 +1000,7 @@ const preview = await page.getByRole('dialog').innerText();
 if (!/Nothing changes today/i.test(preview)) errors.push('preview does not say the change is staged');
 if (!/was “Groceries”/.test(preview)) errors.push(`preview does not mark the rename:\n${preview}`);
 if (!/Smoke Savings/.test(preview)) errors.push('preview omits the created category');
-if (!/rollover/.test(preview)) errors.push('preview does not mark the rollover category');
+if (!/keeps/.test(preview)) errors.push('preview does not mark the keep-mode bucket');
 if (!/100%/.test(preview)) errors.push(`preview does not report a fully allocated budget:\n${preview}`);
 step('budget config previews the diff and reports a fully allocated budget');
 
@@ -983,7 +1014,7 @@ if (!/New budget applies on/i.test(staged)) errors.push(`no staged-budget banner
 if (/Groceries Renamed/.test(staged)) errors.push('staging applied the config immediately');
 step('staging shows a banner and leaves the current cycle untouched');
 
-await navigate('Dashboard');
+await navigate('Home');
 await page.waitForTimeout(500);
 if (!/New budget applies on/i.test(await page.locator('body').innerText())) {
   errors.push('staged-budget banner does not follow the user across views');
@@ -1050,11 +1081,11 @@ step('the wrong passphrase is refused');
 
 await page.locator('#unlock-secret').fill(SMOKE_PASSPHRASE);
 await page.getByRole('button', { name: /Unlock/ }).click();
-await page.getByRole('button', { name: 'Dashboard', exact: true }).waitFor({ timeout: 30000 });
+await page.getByRole('button', { name: 'Home', exact: true }).waitFor({ timeout: 30000 });
 await page.waitForTimeout(800);
 
 const unlockedBody = await page.locator('body').innerText();
-if (!/Salary/.test(unlockedBody)) errors.push('data did not come back after unlocking');
+if (!/Groceries/.test(unlockedBody)) errors.push('data did not come back after unlocking');
 step('the right passphrase decrypts the database and the app renders');
 
 // And back off again, leaving the data intact.
