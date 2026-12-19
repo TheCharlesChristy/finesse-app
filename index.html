@@ -25,8 +25,9 @@
         try {
           var saved = JSON.parse(localStorage.getItem('finesse:appearance') || '{}');
           var root = document.documentElement;
-          var light = saved.themeMode === 'light'
-            || (saved.themeMode === 'system' && window.matchMedia('(prefers-color-scheme: light)').matches);
+          var mode = saved.themeMode || 'system';
+          var light = mode === 'light'
+            || (mode === 'system' && window.matchMedia('(prefers-color-scheme: light)').matches);
           var theme = light ? 'light' : 'dark';
           root.dataset.theme = theme;
           if (saved.palette) root.dataset.palette = saved.palette;
@@ -41,15 +42,15 @@
         } catch (e) { /* first run, or storage blocked: the CSS defaults apply */ }
       })();
     </script>
-    <script type="module" crossorigin src="/finesse-app/assets/index-Dg19laqj.js"></script>
+    <script type="module" crossorigin src="/finesse-app/assets/index-Br5szvJC.js"></script>
     <link rel="modulepreload" crossorigin href="/finesse-app/assets/rolldown-runtime-CMxvf4Kt.js">
     <link rel="modulepreload" crossorigin href="/finesse-app/assets/vendor-pdf-CiHmF-NI.js">
     <link rel="modulepreload" crossorigin href="/finesse-app/assets/vendor-crypto-Dt0BI3Ey.js">
-    <link rel="modulepreload" crossorigin href="/finesse-app/assets/vendor-datefns-DdZ6fPDa.js">
+    <link rel="modulepreload" crossorigin href="/finesse-app/assets/vendor-datefns-BcAQZiL1.js">
     <link rel="modulepreload" crossorigin href="/finesse-app/assets/vendor-dexie-DVbDNH-9.js">
-    <link rel="modulepreload" crossorigin href="/finesse-app/assets/vendor-lucide-BV8GqR64.js">
+    <link rel="modulepreload" crossorigin href="/finesse-app/assets/vendor-lucide-5LF71ffv.js">
     <link rel="modulepreload" crossorigin href="/finesse-app/assets/vendor-react-BX3oHIzs.js">
-    <link rel="stylesheet" crossorigin href="/finesse-app/assets/index-BK9uewcR.css">
+    <link rel="stylesheet" crossorigin href="/finesse-app/assets/index-CTKnZn76.css">
   <link rel="manifest" href="/finesse-app/manifest.webmanifest"></head>
   <body>
     <div id="root"></div>
