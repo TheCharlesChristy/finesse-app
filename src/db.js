@@ -3,7 +3,7 @@ import { startOfDay } from 'date-fns';
 import { getNextRecurringDate, normalizeIncomeAllocations, roundMoney, getEffectiveAllowance,
   getCategorySpare, buildMonthlyHistory, projectedEndBalance, getUpcomingSubscriptionCost,
   getCategoryCycle, getNormalisedIncomeTotal, getSignedAmount, getRolloverForNextCycle,
-  getIncomeCycleAverageDays,
+  getIncomeCycleAverageDays, settleBucket, getBucketBalance,
   TX_EXPENSE, TX_REFUND,
   wishlistAffordability } from './utils';
 import { buildBudgetConfigPlan, isStagedConfigDue, isBudgetConfigUndoExpired } from './budgetConfig';
@@ -1029,12 +1029,18 @@ export async function recordIncomeReceived({
       });
 
       if (allocatedCategoryId != null) {
+        // A one-off sum put into a bucket is money in the bucket, not an extra
+        // for this period only: it stays under the bucket's own rules (kept,
+        // or emptied with everything else) and the history says where it came
+        // from, so deleting the income can take back exactly this.
         const cat = await db.categories.get(allocatedCategoryId);
         if (cat) {
-          const sources = Array.isArray(cat.boostSources) ? cat.boostSources : [];
           await db.categories.update(allocatedCategoryId, {
-            temporaryBoost: roundMoney((cat.temporaryBoost || 0) + incomeAmount),
-            boostSources: [...sources, { from: 'income', amount: incomeAmount, incomeEventId: id }],
+            rolloverBalance: roundMoney((cat.rolloverBalance || 0) + incomeAmount),
+            history: appendHistory(cat.history, {
+              at: eventDate, type: 'deposit', amount: incomeAmount, incomeEventId: id,
+              note: event.name,
+            }),
           });
         }
       }
@@ -1066,9 +1072,17 @@ export async function deleteIncomeEvent(id) {
     if (event.allocatedCategoryId != null) {
       const cat = await db.categories.get(Number(event.allocatedCategoryId));
       if (cat) {
+        const history = Array.isArray(cat.history) ? cat.history : [];
+        const deposit = history.find(entry => entry.incomeEventId === id);
         const sources = Array.isArray(cat.boostSources) ? cat.boostSources : [];
         const boostEntry = sources.find(entry => entry.incomeEventId === id);
-        if (boostEntry) {
+        if (deposit) {
+          await db.categories.update(cat.id, {
+            rolloverBalance: roundMoney((cat.rolloverBalance || 0) - (deposit.amount || 0)),
+            history: history.filter(entry => entry.incomeEventId !== id),
+          });
+        } else if (boostEntry) {
+          // Written before buckets: a one-period boost rather than a deposit.
           await db.categories.update(cat.id, {
             temporaryBoost: Math.max(0, roundMoney((cat.temporaryBoost || 0) - (boostEntry.amount || 0))),
             boostSources: sources.filter(entry => entry.incomeEventId !== id),
@@ -1375,88 +1389,68 @@ export async function deleteVariable(id) {
   return db.variables.delete(id);
 }
 
-// ── Budget top-ups (temporary, current-cycle only) ───────────────────────────
-// A top-up gives a category more to spend for the current cycle without touching
-// its recurring `allowance`. The extra lives in `temporaryBoost` (so it survives
-// formula/paced recomputation) and is cleared on the next reset. Each top-up a
-// category *receives* is recorded in `boostSources` so it can be undone exactly:
-//   { from: 'income', amount }      → funded from unallocated income
-//   { from: <categoryId>, amount }  → borrowed from another category's spare
+// ── Moving money between buckets ─────────────────────────────────────────────
+//
+// A bucket's balance is `allowance + rolloverBalance − spent`, so putting money
+// into one or taking it out is an adjustment to `rolloverBalance` — which is the
+// field a period's close already rewrites according to the bucket's mode. That
+// is the whole trick: money you move into a *keep* bucket stays there until you
+// spend it; money you move into an *empty* bucket is subject to being emptied
+// like everything else in it. There is no second kind of money to track.
+//
+// Every move is written to both buckets' `history`, so the balance on screen
+// can always be explained.
 
-// Top up a category from unallocated income.
-export async function topUpCategoryFromIncome(categoryId, amount) {
-  const catId = Number(categoryId);
-  const addAmount = roundMoney(amount);
-  if (!catId || addAmount <= 0) return;
+export const HISTORY_LIMIT = 60;
 
-  const cat = await db.categories.get(catId);
-  if (!cat) return;
-  const sources = Array.isArray(cat.boostSources) ? cat.boostSources : [];
-  await db.categories.update(catId, {
-    temporaryBoost: roundMoney((cat.temporaryBoost || 0) + addAmount),
-    boostSources: [...sources, { from: 'income', amount: addAmount }],
-  });
+/** `history` with one more entry on the end, oldest dropped past the limit. */
+export function appendHistory(history, entry) {
+  const list = Array.isArray(history) ? history : [];
+  return [...list, entry].slice(-HISTORY_LIMIT);
 }
 
-// Borrow spare budget from one category to top up another, for this cycle only.
-// The lending category's effective allowance drops and the receiver's rises; the
-// amount is clamped to the lender's spare so it can never be pushed over budget.
-export async function borrowBudgetBetweenCategories(fromCategoryId, toCategoryId, amount) {
-  const fromId = Number(fromCategoryId);
-  const toId = Number(toCategoryId);
-  if (!fromId || !toId || fromId === toId) return;
+/**
+ * Move money into, out of, or between buckets.
+ *
+ * Either end may be null: `from` null is money arriving from outside any bucket
+ * (spare income), `to` null is money released back to it. Taking from a bucket
+ * is clamped to what it actually holds — a move never creates debt; spending
+ * does — and the amount really moved is returned (0 when nothing could be).
+ */
+export async function moveBucketMoney(fromId, toId, amount, { note = '', at = new Date().toISOString(), meta = null } = {}) {
+  const from = fromId == null ? null : Number(fromId);
+  const to = toId == null ? null : Number(toId);
+  const wanted = roundMoney(amount);
+  if (!(wanted > 0) || (from == null && to == null) || from === to) return 0;
 
+  let moved = 0;
   await db.transaction('rw', db.categories, async () => {
-    const [fromCat, toCat] = await Promise.all([
-      db.categories.get(fromId),
-      db.categories.get(toId),
+    const [source, dest] = await Promise.all([
+      from == null ? null : db.categories.get(from),
+      to == null ? null : db.categories.get(to),
     ]);
-    if (!fromCat || !toCat) return;
+    if ((from != null && !source) || (to != null && !dest)) return;
+    if (source && dest && Number(source.accountId) !== Number(dest.accountId)) return;
 
-    const fromSpare = Math.max(0, roundMoney(getEffectiveAllowance(fromCat) - (fromCat.spent || 0)));
-    const borrowAmount = Math.min(roundMoney(amount), fromSpare);
-    if (borrowAmount <= 0) return;
+    moved = source ? Math.min(wanted, Math.max(0, getBucketBalance(source))) : wanted;
+    moved = roundMoney(moved);
+    if (!(moved > 0)) { moved = 0; return; }
 
-    const toSources = Array.isArray(toCat.boostSources) ? toCat.boostSources : [];
-    await db.categories.update(fromId, {
-      temporaryBoost: roundMoney((fromCat.temporaryBoost || 0) - borrowAmount),
-    });
-    await db.categories.update(toId, {
-      temporaryBoost: roundMoney((toCat.temporaryBoost || 0) + borrowAmount),
-      boostSources: [...toSources, { from: fromId, amount: borrowAmount }],
-    });
-  });
-}
-
-// Undo every top-up a category has received: remove the extra from this category
-// and return any borrowed amounts to their source categories.
-export async function resetCategoryTopUps(categoryId) {
-  const catId = Number(categoryId);
-  if (!catId) return;
-
-  await db.transaction('rw', db.categories, async () => {
-    const cat = await db.categories.get(catId);
-    if (!cat) return;
-    const sources = Array.isArray(cat.boostSources) ? cat.boostSources : [];
-    if (sources.length === 0) return;
-
-    const received = roundMoney(sources.reduce((s, e) => s + (e.amount || 0), 0));
-    await db.categories.update(catId, {
-      temporaryBoost: roundMoney((cat.temporaryBoost || 0) - received),
-      boostSources: [],
-    });
-
-    for (const entry of sources) {
-      if (entry.from === 'income') continue;
-      const sourceId = Number(entry.from);
-      const sourceCat = await db.categories.get(sourceId);
-      if (sourceCat) {
-        await db.categories.update(sourceId, {
-          temporaryBoost: roundMoney((sourceCat.temporaryBoost || 0) + (entry.amount || 0)),
-        });
-      }
+    const extra = { ...(note ? { note } : null), ...(meta || null) };
+    if (source) {
+      await db.categories.update(from, {
+        rolloverBalance: roundMoney((source.rolloverBalance || 0) - moved),
+        history: appendHistory(source.history, { at, type: 'move-out', amount: moved, other: to, ...extra }),
+      });
+    }
+    if (dest) {
+      await db.categories.update(to, {
+        rolloverBalance: roundMoney((dest.rolloverBalance || 0) + moved),
+        history: appendHistory(dest.history, { at, type: source ? 'move-in' : 'deposit', amount: moved, other: from, ...extra }),
+      });
     }
   });
+  return moved;
 }
 
 // Clear what a rollover category is carrying in from previous cycles. Only
@@ -1466,7 +1460,15 @@ export async function resetCategoryTopUps(categoryId) {
 export async function clearCategoryRollover(categoryId) {
   const catId = Number(categoryId);
   if (!catId) return;
-  await db.categories.update(catId, { rolloverBalance: 0 });
+  const cat = await db.categories.get(catId);
+  if (!cat) return;
+  const carried = roundMoney(cat.rolloverBalance || 0);
+  await db.categories.update(catId, {
+    rolloverBalance: 0,
+    ...(carried !== 0
+      ? { history: appendHistory(cat.history, { at: new Date().toISOString(), type: 'cleared', amount: carried }) }
+      : null),
+  });
 }
 
 // Zero the "Over/Under, all time" figure on CategoryDetail
@@ -1536,84 +1538,137 @@ export async function recalculateSpendCounters(accountId = null) {
   };
 }
 
-// ── Budget reset ─────────────────────────────────────────────────────────────
-export async function resetBudget(accountId = null) {
-  const now = new Date().toISOString();
-  const cats = accountId == null
-    ? await db.categories.toArray()
-    : await db.categories.where('accountId').equals(Number(accountId)).toArray();
-  for (const cat of cats) {
-    await db.categories.update(cat.id, {
+// ── Closing a period ─────────────────────────────────────────────────────────
+//
+// Every way a bucket's period can end — the scheduled reset of its funding
+// income, getting paid early, a manual reset, the legacy per-bucket timer —
+// does the same thing to that bucket, so they share one function. What happens
+// to the leftovers is `settleBucket`'s decision (utils.js); this only applies it.
+
+/** The row changes that close one bucket's period, and what was decided. */
+function closePeriodPatch(cat, clearedThisCycle, at, buckets) {
+  const settlement = settleBucket(cat, clearedThisCycle, buckets);
+  const note = {
+    at,
+    type: 'close',
+    mode: settlement.mode,
+    ended: settlement.endBalance,
+    carried: settlement.carried,
+    ...(settlement.released > 0 ? { released: settlement.released } : null),
+    ...(settlement.passedOn > 0 ? { passedOn: settlement.passedOn, other: settlement.passedTo } : null),
+  };
+  return {
+    settlement,
+    patch: {
       spent: 0,
       spentByIncome: {},
       temporaryBoost: 0,
       boostSources: [],
-      rolloverBalance: getRolloverForNextCycle(cat, cat.cycleClearedSpend),
+      rolloverBalance: settlement.carried,
       cycleClearedSpend: 0,
-      lastReset: now,
+      lastReset: at,
+      history: appendHistory(cat.history, note),
+    },
+  };
+}
+
+/**
+ * Hand each bucket's passed-on surplus to the bucket it was bound for.
+ *
+ * Done after every close in the same pass, against freshly-read rows: a
+ * destination that closed earlier in the loop already has its new carried
+ * balance, one that closes later is about to be overwritten from a stale copy —
+ * so the transfer is applied to what is on disk once all the closes are written.
+ */
+async function deliverSurplus(deliveries, at) {
+  for (const { fromId, toId, amount } of deliveries) {
+    const dest = await db.categories.get(toId);
+    if (!dest) continue;
+    await db.categories.update(toId, {
+      rolloverBalance: roundMoney((dest.rolloverBalance || 0) + amount),
+      history: appendHistory(dest.history, { at, type: 'passed-in', amount, other: fromId }),
     });
   }
 }
 
+const deliveryFor = (cat, settlement) => (
+  settlement.passedOn > 0 ? [{ fromId: cat.id, toId: settlement.passedTo, amount: settlement.passedOn }] : []
+);
+
+// ── Budget reset ─────────────────────────────────────────────────────────────
+export async function resetBudget(accountId = null) {
+  const now = new Date().toISOString();
+  await db.transaction('rw', db.categories, async () => {
+    const cats = accountId == null
+      ? await db.categories.toArray()
+      : await db.categories.where('accountId').equals(Number(accountId)).toArray();
+    const deliveries = [];
+    for (const cat of cats) {
+      const { patch, settlement } = closePeriodPatch(cat, cat.cycleClearedSpend, now, cats);
+      await db.categories.update(cat.id, patch);
+      deliveries.push(...deliveryFor(cat, settlement));
+    }
+    await deliverSurplus(deliveries, now);
+  });
+}
+
 export async function resetCategory(id) {
-  const cat = await db.categories.get(id);
-  if (!cat) return;
-  await db.categories.update(id, {
-    spent: 0,
-    spentByIncome: {},
-    temporaryBoost: 0,
-    boostSources: [],
-    rolloverBalance: getRolloverForNextCycle(cat, cat.cycleClearedSpend),
-    cycleClearedSpend: 0,
-    lastReset: new Date().toISOString(),
+  const now = new Date().toISOString();
+  await db.transaction('rw', db.categories, async () => {
+    const cat = await db.categories.get(id);
+    if (!cat) return;
+    const siblings = await db.categories.where('accountId').equals(Number(cat.accountId)).toArray();
+    const { patch, settlement } = closePeriodPatch(cat, cat.cycleClearedSpend, now, siblings);
+    await db.categories.update(id, patch);
+    await deliverSurplus(deliveryFor(cat, settlement), now);
   });
 }
 
 export async function resetCategoriesForIncome(incomeId, resetAt = new Date().toISOString(), accountId = null) {
   const id = Number(incomeId);
   const key = String(id);
-  const cats = accountId == null
-    ? await db.categories.toArray()
-    : await db.categories.where('accountId').equals(Number(accountId)).toArray();
   let resetCount = 0;
 
-  for (const cat of cats) {
-    const usesIncome = normalizeIncomeAllocations(cat.incomeAllocations)
-      .some(allocation => allocation.incomeId === id && allocation.percent > 0);
+  await db.transaction('rw', db.categories, async () => {
+    const cats = accountId == null
+      ? await db.categories.toArray()
+      : await db.categories.where('accountId').equals(Number(accountId)).toArray();
+    const deliveries = [];
 
-    if (usesIncome) {
+    for (const cat of cats) {
+      const usesIncome = normalizeIncomeAllocations(cat.incomeAllocations)
+        .some(allocation => allocation.incomeId === id && allocation.percent > 0);
+      if (!usesIncome) continue;
+
       const currentSpent = roundMoney(cat.spent || 0);
-      const buckets = getCategorySpendBuckets(cat);
-      const resetAmount = Math.min(currentSpent, roundMoney(buckets[key] || 0));
-      const nextBuckets = cleanupSpendMap({ ...buckets, [key]: 0 });
+      const spendByIncome = getCategorySpendBuckets(cat);
+      const resetAmount = Math.min(currentSpent, roundMoney(spendByIncome[key] || 0));
+      const nextSpendByIncome = cleanupSpendMap({ ...spendByIncome, [key]: 0 });
       const nextSpent = Math.max(0, roundMoney(currentSpent - resetAmount));
       const nextIncomeResetAt = { ...(cat.incomeResetAt || {}), [key]: resetAt };
-
       const alreadyCleared = roundMoney(cat.cycleClearedSpend || 0);
 
-      await db.categories.update(cat.id, {
-        spent: nextSpent,
-        spentByIncome: nextSpent === 0 ? {} : nextBuckets,
-        incomeResetAt: nextIncomeResetAt,
-        // Rollover is settled only when the category fully resets — a partial
-        // reset (one of several funding incomes) hasn't finished its cycle.
-        // Until then, track what's been cleared so the final reset can still
-        // see the whole cycle's spend.
-        ...(nextSpent === 0
-          ? {
-              lastReset: resetAt,
-              temporaryBoost: 0,
-              boostSources: [],
-              rolloverBalance: getRolloverForNextCycle(cat, alreadyCleared),
-              cycleClearedSpend: 0,
-            }
-          : {
-              cycleClearedSpend: roundMoney(alreadyCleared + resetAmount),
-            }),
-      });
+      if (nextSpent === 0) {
+        // Every income funding this bucket has now reset, so its period is over.
+        // A partial reset (one of several funding incomes) hasn't finished its
+        // period, and settling it early would carry a half-spent balance.
+        const { patch, settlement } = closePeriodPatch(cat, alreadyCleared, resetAt, cats);
+        await db.categories.update(cat.id, { ...patch, incomeResetAt: nextIncomeResetAt });
+        deliveries.push(...deliveryFor(cat, settlement));
+      } else {
+        // Until then, track what has been cleared so the final close can still
+        // see the whole period's spend.
+        await db.categories.update(cat.id, {
+          spent: nextSpent,
+          spentByIncome: nextSpendByIncome,
+          incomeResetAt: nextIncomeResetAt,
+          cycleClearedSpend: roundMoney(alreadyCleared + resetAmount),
+        });
+      }
       resetCount += 1;
     }
-  }
+    await deliverSurplus(deliveries, resetAt);
+  });
 
   return resetCount;
 }
@@ -1904,6 +1959,10 @@ async function runStagedBudgetConfigApply(id, { incomeId = null, resetAt = new D
         if (row.action === 'create') {
           const newId = await db.categories.add({
             accountId: id,
+            // A bucket the config does not describe either way fills
+            // indefinitely, like one made by hand.
+            bucketMode: 'keep',
+            rolloverEnabled: true,
             ...row.fields,
             // A new category starts its life with a clean counter. This is the
             // only place an import writes runtime state, and only because there
@@ -1915,6 +1974,7 @@ async function runStagedBudgetConfigApply(id, { incomeId = null, resetAt = new D
             boostSources: [],
             rolloverBalance: 0,
             cycleClearedSpend: 0,
+            history: [],
             lastReset: appliedAt,
           });
           undo.createdCategoryIds.push(newId);
@@ -1936,7 +1996,7 @@ async function runStagedBudgetConfigApply(id, { incomeId = null, resetAt = new D
         // Turning rollover off releases the accumulated balance, matching what
         // the category editor does. Turning it on, or leaving it on, keeps every
         // penny already banked — that balance is the user's money, not config.
-        if (fields.rolloverEnabled === false) fields.rolloverBalance = 0;
+        if (fields.rolloverEnabled === false || fields.bucketMode === 'empty') fields.rolloverBalance = Math.min(0, existing.rolloverBalance || 0);
 
         // Funding split changed: the spend already counted has to be re-bucketed
         // against the new split, which is what `updateCategory` exists to do.

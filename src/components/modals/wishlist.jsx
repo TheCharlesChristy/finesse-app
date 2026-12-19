@@ -84,7 +84,7 @@ export function AddWishlistItemModal({ expenseCategories, wishlistCategories, on
             )}
           </Field>
         )}
-        <div role="group" aria-label="Budget categories for affordability">
+        <div role="group" aria-label="Buckets for affordability">
           <div className="field-label" style={{ marginBottom: 8 }}>Budget Categories for Affordability</div>
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 7 }}>
             {expenseCategories.map(cat => {
@@ -105,7 +105,7 @@ export function AddWishlistItemModal({ expenseCategories, wishlistCategories, on
               );
             })}
             {expenseCategories.length === 0 && (
-              <div style={{ color: 'var(--text-muted)', fontSize: 12 }}>Add expense categories first.</div>
+              <div style={{ color: 'var(--text-muted)', fontSize: 12 }}>Add a bucket first.</div>
             )}
           </div>
         </div>

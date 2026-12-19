@@ -25,8 +25,9 @@
         try {
           var saved = JSON.parse(localStorage.getItem('finesse:appearance') || '{}');
           var root = document.documentElement;
-          var light = saved.themeMode === 'light'
-            || (saved.themeMode === 'system' && window.matchMedia('(prefers-color-scheme: light)').matches);
+          var mode = saved.themeMode || 'system';
+          var light = mode === 'light'
+            || (mode === 'system' && window.matchMedia('(prefers-color-scheme: light)').matches);
           var theme = light ? 'light' : 'dark';
           root.dataset.theme = theme;
           if (saved.palette) root.dataset.palette = saved.palette;

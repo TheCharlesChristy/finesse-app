@@ -57,7 +57,7 @@ const PACKS = [
   {
     id: 'none',
     name: 'I will set my own up',
-    description: 'Just create the income; categories are up to you.',
+    description: 'Just create the income; buckets are up to you.',
     categories: [],
   },
 ];
@@ -93,6 +93,8 @@ export default function Wizard({ onComplete, onSkip }) {
           allowance: roundMoney(amountValue * category.percent / 100),
           percent: category.percent,
           color: category.color,
+          // Savings keep building; everything else starts fresh each period.
+          mode: /saving/i.test(category.name) ? 'keep' : 'empty',
         })),
       });
     } finally {
@@ -162,12 +164,12 @@ export default function Wizard({ onComplete, onSkip }) {
       ) : (
         <>
           <p style={{ color: 'var(--text-secondary)', fontSize: 13, margin: '0 0 18px', lineHeight: 1.6 }}>
-            Categories split your {fmt(amountValue)} into spending allowances.
+            Buckets split your {fmt(amountValue)} into pots that fill every pay day.
             Pick a starting set — you can rename, re-split or delete any of them
             afterwards.
           </p>
 
-          <div role="radiogroup" aria-label="Starting categories" style={{ display: 'flex', flexDirection: 'column', gap: 9 }}>
+          <div role="radiogroup" aria-label="Starting buckets" style={{ display: 'flex', flexDirection: 'column', gap: 9 }}>
             {PACKS.map(entry => {
               const selected = entry.id === packId;
               return (
@@ -212,7 +214,7 @@ export default function Wizard({ onComplete, onSkip }) {
       )}
 
       <div style={{ color: 'var(--text-muted)', fontSize: 11, marginTop: 14, lineHeight: 1.6 }}>
-        Everything stays on this device. Your income, categories and spending are
+        Everything stays on this device. Your income, buckets and spending are
         stored in this browser and never sent anywhere.
       </div>
     </div>

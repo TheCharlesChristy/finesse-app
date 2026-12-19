@@ -379,7 +379,7 @@ export default function Calendar({
                           </span>
                         </div>
                         <div style={{ color: 'var(--text-muted)', fontSize: 11, marginTop: 3 }}>
-                          {category?.name || 'Missing category'} · {formatRecurrence(subscription)}
+                          {category?.name || 'Missing bucket'} · {formatRecurrence(subscription)}
                           {subscription.active === false ? ' · Paused' : ` · next ${format(new Date(subscription.nextDueAt), 'd MMM')}`}
                         </div>
                       </div>

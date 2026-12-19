@@ -33,8 +33,8 @@ const sortOptions = [
   ['date-asc', 'Oldest first'],
   ['amount-desc', 'Amount high to low'],
   ['amount-asc', 'Amount low to high'],
-  ['category-asc', 'Category A to Z'],
-  ['category-desc', 'Category Z to A'],
+  ['category-asc', 'Bucket A to Z'],
+  ['category-desc', 'Bucket Z to A'],
   ['name-asc', 'Name A to Z'],
   ['name-desc', 'Name Z to A'],
   ['type-asc', 'Type'],
@@ -210,8 +210,8 @@ export default function Transactions({ transactions, categories, onDelete, onEdi
           value={filterCat}
           onChange={setFilterCat}
           includeAll
-          allLabel="All Categories"
-          aria-label="Filter by category"
+          allLabel="All buckets"
+          aria-label="Filter by bucket"
           style={{ flex: '1 1 180px' }}
         />
         <button className="btn-secondary mobile-full" onClick={onBulkAdd} disabled={categories.length === 0}
@@ -327,7 +327,7 @@ export default function Transactions({ transactions, categories, onDelete, onEdi
                       <div style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 2, display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
                         <span>{cat?.name || 'Unknown'} · {txDate ? format(txDate, 'HH:mm') : 'No time'}</span>
                         {unusual.has(tx.id) && (
-                          <span title="Much larger than usual for this category"
+                          <span title="Much larger than usual for this bucket"
                             style={{ display: 'inline-flex', alignItems: 'center', gap: 3, color: 'var(--warn)', background: 'color-mix(in srgb, var(--accent-4) 12%, transparent)', padding: '1px 6px', borderRadius: 'var(--radius-sm)' }}>
                             <AlertTriangle size={9} /> unusual
                           </span>

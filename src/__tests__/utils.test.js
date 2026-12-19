@@ -23,6 +23,19 @@ import {
   getGoalProgress,
   getPacedPeriodStatus,
   getRolloverForNextCycle,
+  settleBucket,
+  describeBucketOutlook,
+  describeBucketOutlookText,
+  describeBucketRule,
+  describeHistoryEntry,
+  getBucketFigures,
+  getBucketModeLabel,
+  getPeriodNoun,
+  getBucketMode,
+  getBucketCap,
+  getBucketBalance,
+  projectBucketBalances,
+  getAverageSpendPerPeriod,
   isGoalOffTrack,
   getIncomeCycleAverageDays,
   getNormalisedAllowanceTotal,
@@ -887,9 +900,10 @@ describe('rollover', () => {
     expect(getRolloverForNextCycle({ rolloverEnabled: true, allowance: 100, rolloverBalance: 50, spent: 20 })).toBe(130);
   });
 
-  it('drops overspend unless carrying it was requested', () => {
-    expect(getRolloverForNextCycle({ rolloverEnabled: true, allowance: 100, spent: 150 })).toBe(0);
-    expect(getRolloverForNextCycle({ rolloverEnabled: true, allowance: 100, spent: 150, rolloverCarryOverspend: true })).toBe(-50);
+  it('carries overspend as debt, whichever mode the bucket is in', () => {
+    expect(getRolloverForNextCycle({ rolloverEnabled: true, allowance: 100, spent: 150 })).toBe(-50);
+    expect(getRolloverForNextCycle({ rolloverEnabled: false, allowance: 100, spent: 150 })).toBe(-50);
+    expect(getRolloverForNextCycle({ bucketMode: 'empty', allowance: 100, spent: 150 })).toBe(-50);
   });
 
   it('accounts for spend already cleared by a partial reset', () => {
@@ -898,7 +912,7 @@ describe('rollover', () => {
     expect(getRolloverForNextCycle({ rolloverEnabled: true, allowance: 200, spent: 30 }, 30)).toBe(140);
   });
 
-  it('does nothing when the category has not opted in', () => {
+  it('lets spare money go when the bucket is emptied', () => {
     expect(getRolloverForNextCycle({ allowance: 100, spent: 10 })).toBe(0);
   });
 });
@@ -931,7 +945,7 @@ describe('nudges', () => {
     });
 
     expect(nudges[0].severity).toBe('danger');
-    expect(nudges[0].title).toMatch(/over budget/);
+    expect(nudges[0].title).toMatch(/behind/);
   });
 
   it('nags about backups only when there is something to lose', () => {
@@ -1603,7 +1617,7 @@ describe('a category with two allowance sources is surfaced', () => {
     const nudge = find(buildNudges({
       categories: [paced, { ...paced, id: 11, name: 'Personal' }],
     }));
-    expect(nudge.title).toContain('2 categories');
+    expect(nudge.title).toContain('2 buckets');
     expect(nudge.body).toContain('Personal');
   });
 
@@ -1611,5 +1625,169 @@ describe('a category with two allowance sources is surfaced', () => {
     const formulaOnly = { ...paced, pacedAllowanceEnabled: false };
     const pacedOnly = { ...paced, id: 12, allowanceFormula: null };
     expect(find(buildNudges({ categories: [formulaOnly, pacedOnly] }))).toBeUndefined();
+  });
+});
+
+describe('buckets', () => {
+  const bucket = (fields = {}) => ({ id: 1, allowance: 100, spent: 0, rolloverBalance: 0, bucketMode: 'keep', ...fields });
+
+  it('reads the mode from rows written before buckets existed', () => {
+    expect(getBucketMode({ rolloverEnabled: true })).toBe('keep');
+    expect(getBucketMode({})).toBe('empty');
+    expect(getBucketMode({ bucketMode: 'keep', rolloverEnabled: false })).toBe('keep');
+  });
+
+  it('balance is what can be spent less what has been', () => {
+    expect(getBucketBalance(bucket({ rolloverBalance: 40, spent: 30 }))).toBe(110);
+    expect(getBucketBalance(bucket({ spent: 130 }))).toBe(-30);
+  });
+
+  describe('settleBucket', () => {
+    it('keep: leftover stays and the next fill lands on top', () => {
+      const s = settleBucket(bucket({ spent: 30 }));
+      expect(s).toMatchObject({ mode: 'keep', endBalance: 70, carried: 70, startBalance: 170, surplus: 0, released: 0 });
+    });
+
+    it('empty: spare money goes, and says so', () => {
+      const s = settleBucket(bucket({ bucketMode: 'empty', spent: 30 }));
+      expect(s).toMatchObject({ carried: 0, startBalance: 100, surplus: 70, released: 70, passedOn: 0 });
+    });
+
+    it('debt carries in both modes and the fill pays it down first', () => {
+      for (const bucketMode of ['keep', 'empty']) {
+        const s = settleBucket(bucket({ bucketMode, spent: 130 }));
+        expect(s).toMatchObject({ carried: -30, debt: 30, startBalance: 70, surplus: 0 });
+      }
+    });
+
+    it('debt that is already carried compounds', () => {
+      const s = settleBucket(bucket({ bucketMode: 'empty', rolloverBalance: -30, spent: 100 }));
+      expect(s.carried).toBe(-30);
+      expect(s.startBalance).toBe(70);
+    });
+
+    it('a cap stops a keep bucket building past it; the rest is surplus', () => {
+      const s = settleBucket(bucket({ bucketCap: 250, rolloverBalance: 200, spent: 0 }));
+      // 100 fill + 200 carried = 300 at the end; the next period may start at 250.
+      expect(s.endBalance).toBe(300);
+      expect(s.carried).toBe(150);
+      expect(s.startBalance).toBe(250);
+      expect(s.surplus).toBe(150);
+      expect(s.released).toBe(150);
+    });
+
+    it('surplus goes to the named bucket, if it exists', () => {
+      const from = bucket({ bucketMode: 'empty', spent: 20, surplusTo: 2 });
+      expect(settleBucket(from, 0, [from, { id: 2 }])).toMatchObject({ passedTo: 2, passedOn: 80, released: 0 });
+      expect(settleBucket(from, 0, [from])).toMatchObject({ passedTo: null, passedOn: 0, released: 80 });
+    });
+
+    it('never passes surplus to itself', () => {
+      const from = bucket({ bucketMode: 'empty', surplusTo: 1 });
+      expect(settleBucket(from).released).toBe(100);
+    });
+
+    it('ignores a cap that is smaller than one fill, and caps do not apply to emptied buckets', () => {
+      expect(getBucketCap(bucket({ bucketCap: 50 }))).toBeNull();
+      expect(getBucketCap(bucket({ bucketMode: 'empty', bucketCap: 500 }))).toBeNull();
+      expect(getBucketCap(bucket({ bucketCap: 500 }))).toBe(500);
+    });
+
+    it('counts spend an earlier partial reset already cleared', () => {
+      expect(settleBucket(bucket({ allowance: 200, spent: 30 }), 30).carried).toBe(140);
+    });
+
+    it('does not return negative zero', () => {
+      expect(Object.is(settleBucket(bucket({ spent: 100 })).carried, 0)).toBe(true);
+    });
+  });
+
+  describe('projections', () => {
+    it('runs the real settle forward, cap and all', () => {
+      const capped = bucket({ bucketCap: 250 });
+      expect(projectBucketBalances(capped, 20, 5)).toEqual([180, 250, 250, 250, 250]);
+    });
+
+    it('an emptied bucket starts every period on its fill', () => {
+      expect(projectBucketBalances(bucket({ bucketMode: 'empty' }), 40, 3)).toEqual([100, 100, 100]);
+    });
+
+    it('debt is paid down by what the fill outruns spending by', () => {
+      const owing = bucket({ rolloverBalance: -50 });
+      expect(projectBucketBalances(owing, 80, 4)).toEqual([70, 90, 110, 130]);
+    });
+  });
+
+  describe('outlook', () => {
+    it('says when a capped bucket fills, and when debt clears', () => {
+      expect(describeBucketOutlook(bucket({ bucketCap: 500, rolloverBalance: 0 }), 40)).toMatchObject({ kind: 'filling', periods: 7 });
+      expect(describeBucketOutlook(bucket({ rolloverBalance: -90, spent: 0 }), 40)).toMatchObject({ kind: 'debt', periods: 2 });
+      expect(describeBucketOutlook(bucket({ bucketCap: 100 }), 10).kind).toBe('capped');
+      expect(describeBucketOutlook(bucket({ bucketMode: 'empty' }), 10).kind).toBe('empties');
+    });
+
+    it('flags debt that the fill cannot outrun', () => {
+      expect(describeBucketOutlook(bucket({ rolloverBalance: -90 }), 120).kind).toBe('debt-growing');
+    });
+
+    it('says when a bucket that out-spends its fill runs dry', () => {
+      expect(describeBucketOutlook(bucket({ rolloverBalance: 200 }), 150)).toMatchObject({ kind: 'draining', periods: 5 });
+    });
+
+    it('averages spend over a window, refunds counted against it', () => {
+      const now = new Date('2026-06-30T12:00:00Z');
+      const tx = [
+        { categoryId: 1, amount: 90, date: '2026-06-10T00:00:00Z' },
+        { categoryId: 1, amount: 30, date: '2026-06-12T00:00:00Z', type: 'refund' },
+        { categoryId: 2, amount: 999, date: '2026-06-12T00:00:00Z' },
+        { categoryId: 1, amount: 500, date: '2025-01-01T00:00:00Z' },
+      ];
+      // 60 net over a 90-day window of 30-day periods = 3 periods → 20
+      expect(getAverageSpendPerPeriod(1, tx, 30, now, 90)).toBe(20);
+    });
+  });
+});
+
+describe('how a bucket is described', () => {
+  const keep = { id: 1, allowance: 150, spent: 40, rolloverBalance: 500, bucketMode: 'keep', bucketCap: 1000 };
+  const empty = { id: 2, allowance: 120, spent: 150, rolloverBalance: -20, bucketMode: 'empty' };
+
+  it('names a period the way a person says it', () => {
+    expect(getPeriodNoun('monthly')).toBe('month');
+    expect(getPeriodNoun('fortnightly')).toBe('fortnight');
+    expect(getPeriodNoun(undefined)).toBe('period');
+  });
+
+  it('puts a bucket\'s rule in one line', () => {
+    expect(describeBucketRule(keep, 'monthly')).toBe('£150.00 each month · up to £1,000.00');
+    expect(describeBucketRule({ ...keep, bucketCap: null }, 'weekly')).toBe('£150.00 each week · no limit');
+    expect(describeBucketRule(empty, 'monthly')).toBe('£120.00 each month · empties');
+    expect(getBucketModeLabel(keep)).toBe('Keeps filling');
+    expect(getBucketModeLabel(empty)).toBe('Empties each period');
+  });
+
+  it('reads a bucket\'s figures, debt included', () => {
+    expect(getBucketFigures(keep)).toMatchObject({ available: 650, spent: 40, balance: 610, debt: false, cap: 1000 });
+    expect(getBucketFigures(empty)).toMatchObject({ available: 100, balance: -50, debt: true, cap: null });
+  });
+
+  it('says what will happen in a sentence', () => {
+    const text = (bucket, average) => describeBucketOutlookText(describeBucketOutlook(bucket, average), 'month');
+    expect(text({ ...keep, spent: 0, rolloverBalance: 0, bucketCap: null }, 100)).toMatch(/no limit/);
+    expect(text(empty, 100)).toMatch(/Behind by £50\.00/);
+    expect(text({ allowance: 100, spent: 0, rolloverBalance: 0, bucketMode: 'empty' }, 100)).toBe('Starts fresh every period.');
+    expect(describeBucketOutlookText(null)).toBe('');
+  });
+
+  it('turns history entries into lines', () => {
+    const names = { 7: 'Holiday' };
+    const nameOf = (id) => names[id] || null;
+    expect(describeHistoryEntry({ type: 'move-in', amount: 25, other: 7 }, nameOf)).toMatchObject({ label: 'Moved in from Holiday', amount: 25, sign: 1 });
+    expect(describeHistoryEntry({ type: 'move-out', amount: 25, other: 7 }, nameOf)).toMatchObject({ label: 'Moved to Holiday', sign: -1 });
+    expect(describeHistoryEntry({ type: 'move-out', amount: 25 }, nameOf).label).toBe('Taken out');
+    const close = describeHistoryEntry({ type: 'close', carried: -18, passedOn: 40, other: 7, released: 5 }, nameOf);
+    expect(close.sign).toBe(0);
+    expect(close.detail).toBe('£18.00 behind carried forward · £40.00 passed to Holiday · £5.00 released');
+    expect(describeHistoryEntry({ type: 'close', carried: 0 }, nameOf).detail).toBe('Started fresh');
   });
 });

@@ -118,7 +118,7 @@ function MobileNav({ nav, view, onNavigate }) {
 
 export default function AppShell({
   nav, view, onNavigate,
-  brand, brandTag, brandSub,
+  brand, brandTag,
   sidebarTop, sidebarFoot,
   children,
 }) {
@@ -126,13 +126,12 @@ export default function AppShell({
     <>
       <div className="app-bg" aria-hidden="true" />
       <div className="app">
-        <aside className="sidebar card">
+        <aside className="sidebar">
           <div className="brand">
             <div className="brand-mark">
-              <span className="font-display brand-word">{brand}</span>
+              <span className="brand-word">{brand}</span>
               {brandTag && <span className="brand-tag">{brandTag}</span>}
             </div>
-            {brandSub && <div className="brand-sub">{brandSub}</div>}
           </div>
           {sidebarTop}
           <NavList items={nav} view={view} onNavigate={onNavigate} />

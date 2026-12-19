@@ -282,7 +282,7 @@ export function AddTransactionModal({
             <button type="button" className="btn-secondary"
               onClick={() => setSplitOpen(open => !open)}
               style={{ padding: '7px 12px', fontSize: 12, display: 'flex', alignItems: 'center', gap: 6 }}>
-              <Split size={13} /> {splitOpen ? 'Cancel split' : 'Split across categories'}
+              <Split size={13} /> {splitOpen ? 'Cancel split' : 'Split across buckets'}
             </button>
 
             {splitOpen && (
@@ -291,7 +291,7 @@ export function AddTransactionModal({
                   <div key={index} style={{ display: 'grid', gridTemplateColumns: '1fr 110px 34px', gap: 8, alignItems: 'center' }}>
                     <CategorySelect categories={categories} value={String(part.categoryId)}
                       onChange={id => updatePart(index, { categoryId: id })}
-                      aria-label={`Split part ${index + 1} category`} />
+                      aria-label={`Split part ${index + 1} bucket`} />
                     <input className="input" type="number" min="0" step="0.01" placeholder="0.00"
                       aria-label={`Split part ${index + 1} amount`}
                       value={part.amount} onChange={e => updatePart(index, { amount: e.target.value })}
@@ -458,7 +458,7 @@ export function BulkAddExpensesModal({ categories, onAdd, onClose, defaultCatego
   };
 
   return (
-    <Modal title="Bulk Add Expenses" subtitle="Add several expenses to one category in one pass." onClose={modalAction.dismiss} maxWidth={760}
+    <Modal title="Bulk Add Expenses" subtitle="Add several expenses to one bucket in one pass." onClose={modalAction.dismiss} maxWidth={760}
       footer={<>
         <span className="spacer" />
 <button className="btn-secondary" onClick={modalAction.dismiss} style={{ flex: 1 }} disabled={modalAction.isSubmitting}>Cancel</button>
@@ -469,8 +469,8 @@ export function BulkAddExpensesModal({ categories, onAdd, onClose, defaultCatego
       </>}
     >
         <div className="mobile-stack" style={{ display: 'grid', gridTemplateColumns: 'minmax(220px, 1fr) minmax(170px, 220px)', gap: 12, marginBottom: 16 }}>
-          <Field label="Default category" hint="Used for any row you leave unset">
-            <CategorySelect categories={categories} value={String(catId)} onChange={setCatId} showAmounts aria-label="Default category" />
+          <Field label="Default bucket" hint="Used for any row you leave unset">
+            <CategorySelect categories={categories} value={String(catId)} onChange={setCatId} showAmounts aria-label="Default bucket" />
           </Field>
           <DateInput value={defaultDate} onChange={applyDefaultDate} label="Default date" />
         </div>
@@ -523,7 +523,7 @@ export function BulkAddExpensesModal({ categories, onAdd, onClose, defaultCatego
               <div className="bulk-category">
                 <CategorySelect categories={categories} value={String(row.categoryId || catId)}
                   onChange={value => updateRow(index, { categoryId: value })}
-                  aria-label={`Row ${index + 1} category`} />
+                  aria-label={`Row ${index + 1} bucket`} />
               </div>
               <div className="bulk-date">
                 <DateInput value={row.date} onChange={date => updateRow(index, { date })} label={null} />

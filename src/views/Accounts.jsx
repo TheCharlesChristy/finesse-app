@@ -270,7 +270,7 @@ export default function Accounts({
                     {event.type === 'one-off' ? 'One-off' : 'Recurring'}
                     {event.note ? ` · ${event.note}` : ''}
                     {event.allocatedCategoryId != null && categoryMap.get(Number(event.allocatedCategoryId))
-                      ? ` · Boosted ${categoryMap.get(Number(event.allocatedCategoryId)).name}`
+                      ? ` · Added to ${categoryMap.get(Number(event.allocatedCategoryId)).name}`
                       : ''}
                   </div>
                 </div>

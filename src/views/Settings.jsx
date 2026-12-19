@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Bell, Download, Upload, FileText, FileUp, FileCog, Palette, RefreshCcw, RefreshCw, SlidersHorizontal, Trash2, Link2, FileJson, Plus, Wand2, Zap, Info, HardDrive, ShieldCheck, Lock, Undo2 } from 'lucide-react';
+import { Bell, Download, Upload, FileText, FileUp, FileCog, Palette, RefreshCcw, RefreshCw, SlidersHorizontal, Trash2, Link2, FileJson, Plus, Wand2, Zap, Info, HardDrive, ShieldCheck, Lock, Undo2, Wallet } from 'lucide-react';
 import { fmt } from '../utils';
 import { notificationPermission, notificationsSupported, requestNotificationPermission } from '../notifications';
 import { formatBytes, getStorageEstimate, STORAGE_BEST_EFFORT, STORAGE_PERSISTED, STORAGE_UNSUPPORTED } from '../storage';
@@ -33,6 +33,7 @@ const UPDATE_MESSAGES = {
  */
 const TABS = [
   { id: 'appearance', label: 'Appearance', Icon: Palette },
+  { id: 'accounts', label: 'Accounts', Icon: Wallet },
   { id: 'budget', label: 'Budget', Icon: SlidersHorizontal },
   { id: 'privacy', label: 'Privacy', Icon: Lock },
   { id: 'data', label: 'Data', Icon: FileJson },
@@ -40,6 +41,9 @@ const TABS = [
 ];
 
 export default function Settings({
+  tab: tabProp,
+  onTabChange,
+  accountsPanel = null,
   resolvedTheme = 'dark',
   onExport,
   onImport,
@@ -284,7 +288,7 @@ export default function Settings({
     if (!ok) return;
 
     const count = await onResetIncome(selectedIncome.id);
-    setResetStatus(`${count} categor${count === 1 ? 'y' : 'ies'} reset for ${selectedIncome.name}.`);
+    setResetStatus(`${count} bucket${count === 1 ? '' : 's'} reset for ${selectedIncome.name}.`);
   };
 
   const handleDefaultCategoryChange = (categoryId) => {
@@ -322,7 +326,9 @@ export default function Settings({
     }
   };
 
-  const [tab, setTab] = useState('appearance');
+  const [localTab, setLocalTab] = useState('appearance');
+  const tab = tabProp ?? localTab;
+  const setTab = onTabChange ?? setLocalTab;
   const handleAppearanceChange = (patch) => onSaveSettings?.({ appearance: { ...(settings?.appearance ?? {}), ...patch } });
 
   return (
@@ -337,13 +343,15 @@ export default function Settings({
         </div>
       )}
 
+      {tab === 'accounts' && accountsPanel}
+
       {tab === 'budget' && (
         <div className="stack-lg">
         {/* Budget reset */}
         <div className="card mobile-card-pad" style={{ borderRadius: 'var(--radius-lg)', padding: '24px' }}>
           <CardTitle as="h2" style={{ marginBottom: 8 }}>Manual Budget Reset</CardTitle>
           <div style={{ color: 'var(--text-muted)', fontSize: 13, marginBottom: 14 }}>
-            Resets every category spend counter to zero. Transactions are kept for history.
+            Closes the period for every bucket now: emptied buckets start fresh, the rest carry what is left, and any debt always carries. Transactions are kept for history.
           </div>
           <button className="btn-danger" onClick={async () => {
             const ok = await showConfirm('Reset all category spending counters to zero? Transactions are kept for history.', {
@@ -359,7 +367,7 @@ export default function Settings({
         <div className="card mobile-card-pad" style={{ borderRadius: 'var(--radius-lg)', padding: '24px' }}>
           <CardTitle as="h2" style={{ marginBottom: 8 }}>Expense Defaults</CardTitle>
           <div style={{ color: 'var(--text-muted)', fontSize: 13, marginBottom: 14 }}>
-            Choose which category is selected first when logging a new expense.
+            Choose which bucket is selected first when logging a new expense.
           </div>
           {categories.length > 0 ? (
             <div style={{ maxWidth: 360 }}>
@@ -368,13 +376,13 @@ export default function Settings({
                 value={settings?.defaultCategoryId ? String(settings.defaultCategoryId) : ''}
                 onChange={handleDefaultCategoryChange}
                 placeholder="No default selected"
-                aria-label="Default expense category"
+                aria-label="Default bucket"
                 showAmounts
               />
             </div>
           ) : (
             <div style={{ color: 'var(--text-muted)', fontSize: 13 }}>
-              Add categories on the Dashboard to choose a default expense category.
+              Create a bucket to choose a default.
             </div>
           )}
         </div>
@@ -383,7 +391,7 @@ export default function Settings({
         <div className="card mobile-card-pad" style={{ borderRadius: 'var(--radius-lg)', padding: '24px' }}>
           <CardTitle as="h2" style={{ marginBottom: 8 }}>Reset by Income</CardTitle>
           <div style={{ color: 'var(--text-muted)', fontSize: 13, marginBottom: 14 }}>
-            Reset only the categories covered by a specific income source.
+            Close the period only for the buckets an income source fills.
           </div>
 
           {incomes.length === 0 ? (
@@ -401,7 +409,7 @@ export default function Settings({
                 </select>
                 <button className="btn-secondary mobile-full" onClick={handleIncomeReset}
                   style={{ display: 'flex', alignItems: 'center', gap: 7, flexShrink: 0 }}>
-                  <RefreshCcw size={14} /> Reset Funded Categories
+                  <RefreshCcw size={14} /> Close Period for These Buckets
                 </button>
               </div>
               {resetStatus && (
@@ -427,13 +435,13 @@ export default function Settings({
             <CardTitle as="h2">Auto-Categorise</CardTitle>
           </div>
           <div style={{ color: 'var(--text-muted)', fontSize: 13, marginBottom: 14, lineHeight: 1.6 }}>
-            When a note contains your text, that category gets picked automatically.
+            When a note contains your text, that bucket gets picked automatically.
             Rules beat the app&rsquo;s own guesses from your history.
           </div>
 
           {categories.length === 0 ? (
             <div style={{ color: 'var(--text-muted)', fontSize: 13 }}>
-              Add categories on the Dashboard first.
+              Create a bucket first.
             </div>
           ) : (
             <>
@@ -464,10 +472,10 @@ export default function Settings({
                     onKeyDown={e => e.key === 'Enter' && handleAddRule()} />
                 </div>
                 <div style={{ flex: '2 1 160px' }}>
-                  <div className="field-label">Use category</div>
+                  <div className="field-label">Use bucket</div>
                   <CategorySelect categories={categories}
                     value={String(ruleCategoryId || categories[0]?.id || '')}
-                    onChange={setRuleCategoryId} aria-label="Rule category" />
+                    onChange={setRuleCategoryId} aria-label="Rule bucket" />
                 </div>
                 <button className="btn-primary mobile-full" onClick={handleAddRule} disabled={!ruleMatch.trim()}
                   style={{ flexShrink: 0, display: 'flex', alignItems: 'center', gap: 6 }}>
@@ -491,7 +499,7 @@ export default function Settings({
 
           {categories.length === 0 ? (
             <div style={{ color: 'var(--text-muted)', fontSize: 13 }}>
-              Add categories on the Dashboard first.
+              Create a bucket first.
             </div>
           ) : (
             <>
@@ -532,10 +540,10 @@ export default function Settings({
                     onKeyDown={e => e.key === 'Enter' && handleAddTemplate()} />
                 </div>
                 <div style={{ flex: '2 1 150px' }}>
-                  <div className="field-label">Category</div>
+                  <div className="field-label">Bucket</div>
                   <CategorySelect categories={categories}
                     value={String(templateCategoryId || categories[0]?.id || '')}
-                    onChange={setTemplateCategoryId} aria-label="Quick expense category" />
+                    onChange={setTemplateCategoryId} aria-label="Quick expense bucket" />
                 </div>
                 <button className="btn-primary mobile-full" onClick={handleAddTemplate}
                   disabled={!templateName.trim() || !(parseFloat(templateAmount) > 0)}
@@ -821,11 +829,11 @@ export default function Settings({
           <div style={{ borderTop: '1px solid color-mix(in srgb, var(--text-primary) 8%, transparent)', marginTop: 18, paddingTop: 18 }}>
             <div style={{ fontSize: 13, fontWeight: 600, marginBottom: 6 }}>Budget Config</div>
             <div style={{ color: 'var(--text-muted)', fontSize: 12, marginBottom: 12, lineHeight: 1.5 }}>
-              Redefine every category and variable from a JSON file in one go. Changing a
-              budget category by category, mid-cycle, corrupts that cycle&rsquo;s pacing and
+              Redefine every bucket and variable from a JSON file in one go. Changing a
+              budget bucket by bucket, mid-cycle, corrupts that cycle&rsquo;s pacing and
               every comparison drawn from it — so an import is checked and previewed now,
               then applied at your next reset. Nothing is written until then, and an import
-              never deletes a category.
+              never deletes a bucket.
             </div>
 
             {stagedBudgetConfig ? (
@@ -837,7 +845,7 @@ export default function Settings({
                   {stagedBudgetLabel ? `A new budget applies on ${stagedBudgetLabel}` : 'A new budget is staged'}
                 </div>
                 <div style={{ color: 'var(--text-muted)' }}>
-                  {stagedBudgetConfig.plan?.categories?.length || 0} categories and{' '}
+                  {stagedBudgetConfig.plan?.categories?.length || 0} buckets and{' '}
                   {stagedBudgetConfig.plan?.variables?.length || 0} variables, from{' '}
                   {stagedBudgetConfig.fileName || 'an imported config'}. Nothing has changed yet.
                 </div>
@@ -859,7 +867,7 @@ export default function Settings({
                   {new Date(budgetConfigUndo.appliedAt).toLocaleDateString('en-GB', { day: 'numeric', month: 'long' })}
                 </div>
                 <div style={{ color: 'var(--text-muted)' }}>
-                  It can be undone until your next reset. Undoing restores your categories
+                  It can be undone until your next reset. Undoing restores your buckets
                   and variables as they were; any spending logged since is kept.
                 </div>
               </div>
@@ -887,7 +895,7 @@ export default function Settings({
           <div style={{ borderTop: '1px solid color-mix(in srgb, var(--text-primary) 8%, transparent)', marginTop: 18, paddingTop: 18 }}>
             <div style={{ fontSize: 13, fontWeight: 600, marginBottom: 6 }}>Data Integrity</div>
             <div style={{ color: 'var(--text-muted)', fontSize: 12, marginBottom: 12, lineHeight: 1.5 }}>
-              Each category&rsquo;s spend is a running counter rather than a fresh
+              Each bucket&rsquo;s spend is a running counter rather than a fresh
               sum of its transactions — fast, but it can drift if a write is
               interrupted. This rebuilds every counter from the transaction log,
               which is the real record.
@@ -903,7 +911,7 @@ export default function Settings({
                       .filter(row => Math.abs(row.drift) >= 0.01)
                       .map(row => `${row.name} ${fmt(row.stored)} → ${fmt(row.actual)}`)
                       .join(', ')}`
-                  : `Checked ${integrityStatus.checked} categor${integrityStatus.checked === 1 ? 'y' : 'ies'} — all counters match the transaction log.`}
+                  : `Checked ${integrityStatus.checked} bucket${integrityStatus.checked === 1 ? '' : 's'} — all counters match the transaction log.`}
               </div>
             )}
           </div>

@@ -104,7 +104,7 @@ export function ImportBudgetConfigModal({
   return (
     <Modal
       title="Import Budget Config"
-      subtitle="Redefine every category and variable from a JSON file, applied at your next payday."
+      subtitle="Redefine every bucket and variable from a JSON file, applied at your next payday."
       onClose={onClose}
       maxWidth={760}
     >
@@ -213,7 +213,7 @@ export function ImportBudgetConfigModal({
                 <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 12, minWidth: 460 }}>
                   <thead>
                     <tr style={{ color: 'var(--text-muted)', fontSize: 11, textAlign: 'left' }}>
-                      <th style={{ padding: '4px 8px 8px 0', fontWeight: 500 }}>Category</th>
+                      <th style={{ padding: '4px 8px 8px 0', fontWeight: 500 }}>Bucket</th>
                       <th style={{ padding: '4px 8px 8px', fontWeight: 500, textAlign: 'right' }}>Now</th>
                       <th style={{ padding: '4px 8px 8px', fontWeight: 500, textAlign: 'right' }}>New</th>
                       <th style={{ padding: '4px 0 8px 8px', fontWeight: 500, textAlign: 'right' }}>Change</th>
@@ -235,10 +235,12 @@ export function ImportBudgetConfigModal({
                                   was “{row.previousName}”
                                 </Tag>
                               )}
-                              {row.rollover && (
+                              {row.mode && (
                                 <Tag color="var(--accent-2)" background="color-mix(in srgb, var(--accent-2) 12%, transparent)"
-                                  title="Unspent money accumulates instead of resetting each cycle">
-                                  rollover
+                                  title={row.mode === 'empty'
+                                    ? 'Emptied at the end of each period — spare money is passed on or released, debt carries'
+                                    : 'Keeps what is left and keeps filling'}>
+                                  {row.mode === 'empty' ? 'empties' : row.cap ? `keeps · up to ${fmt(row.cap)}` : 'keeps'}
                                 </Tag>
                               )}
                               {row.usedFallback && (

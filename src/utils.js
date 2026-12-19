@@ -122,34 +122,324 @@ export function getEffectiveAllowance(category) {
   );
 }
 
+// ── Buckets ──────────────────────────────────────────────────────────────────
+//
+// A bucket is what Finesse used to call a category with an allowance. The money
+// model underneath is the same — a fill (`allowance`) arrives every period, a
+// counter (`spent`) goes up as money leaves, and a carried amount
+// (`rolloverBalance`) is what the previous period handed over — but the way it
+// is *described* is the other way round: a bucket holds a balance, and the only
+// question at the end of a period is what happens to what is left in it.
+//
+//   keep   The default. Leftovers stay and the next fill lands on top, so the
+//          bucket can fill indefinitely. A cap, if set, stops the fill building
+//          up beyond a ceiling.
+//   empty  Leftovers do not stay. Whatever is positive is let go at the end of
+//          the period — released, or passed to another bucket if one is named.
+//
+// Debt is the same in both. A bucket that closes a period overdrawn starts the
+// next one overdrawn: the fill pays the debt off first. "Emptied" has only ever
+// meant that *spare* money goes; it never meant that an overspend is forgiven.
+//
+// Storage keeps the old names (`allowance`, `rolloverBalance`) on purpose — a
+// rename would have meant migrating every existing database and every backup
+// anyone has taken. They are read through the helpers below, never described to
+// the user in the old words.
+export const BUCKET_KEEP = 'keep';
+export const BUCKET_EMPTY = 'empty';
+
+/** `keep` or `empty`. Rows written before buckets map on `rolloverEnabled`. */
+export function getBucketMode(bucket) {
+  if (bucket?.bucketMode === BUCKET_KEEP || bucket?.bucketMode === BUCKET_EMPTY) return bucket.bucketMode;
+  return bucket?.rolloverEnabled ? BUCKET_KEEP : BUCKET_EMPTY;
+}
+
 /**
- * What an opt-in rollover category carries into its next cycle.
+ * The ceiling the fill may build a keep bucket up to, or null.
  *
- * Deliberately excludes `temporaryBoost`: a top-up is borrowed or granted for
- * one cycle, so leaving it unspent should release it rather than convert it
- * into permanent budget.
+ * A cap below one fill would make the bucket start every period with less than
+ * its own fill and carry a permanent negative, so it is ignored rather than
+ * obeyed — the editor refuses to save one, this keeps an imported file honest.
+ */
+export function getBucketCap(bucket) {
+  if (getBucketMode(bucket) !== BUCKET_KEEP) return null;
+  const cap = roundMoney(bucket?.bucketCap);
+  const fill = roundMoney(bucket?.allowance);
+  return cap > 0 && cap >= fill ? cap : null;
+}
+
+/** The bucket a bucket's surplus goes to, if that is a real, different bucket. */
+export function getSurplusTarget(bucket, buckets = null) {
+  const target = Number(bucket?.surplusTo);
+  if (!Number.isFinite(target) || target <= 0 || target === Number(bucket?.id)) return null;
+  if (buckets && !buckets.some(other => Number(other.id) === target)) return null;
+  return target;
+}
+
+/** Money in the bucket right now: what it can spend, less what it has spent. */
+export function getBucketBalance(bucket) {
+  return roundMoney(getEffectiveAllowance(bucket) - (Number(bucket?.spent) || 0));
+}
+
+const clean = (value) => (value === 0 ? 0 : value); // never hand back -0
+
+/**
+ * What closing a period does to one bucket. Pure — the database layer applies it.
  *
- * Overspend only carries when the user asked for it. Silently starting the next
- * cycle in the red is a nasty surprise, but for people who want a true running
- * balance it's the honest behaviour.
+ * `endBalance` is what the bucket holds as the period ends (this period's fill,
+ * plus what was carried in, less everything spent). From it:
+ *
+ *   · overdrawn            → the debt carries, in either mode
+ *   · empty, in credit     → nothing carries; the whole balance is `surplus`
+ *   · keep, in credit      → everything carries, up to the cap; only what would
+ *                            not fit under the cap is `surplus`
+ *
+ * `surplus` then goes to `surplusTo` if there is one (`passedOn`) and is
+ * otherwise `released` — let go of, which in a budget just means it is no longer
+ * spoken for.
+ *
+ * `temporaryBoost` is left out of the arithmetic as it always was: it is a
+ * legacy field, written only by rows older than buckets, and clearing it at the
+ * reset is what it was always for.
+ */
+export function settleBucket(bucket, clearedThisCycle = 0, buckets = null) {
+  const mode = getBucketMode(bucket);
+  const fill = roundMoney(bucket?.allowance);
+  const carriedIn = roundMoney(bucket?.rolloverBalance);
+  // A bucket funded by several incomes has its counter cleared piecemeal, one
+  // income at a time, so by the final reset `spent` only holds the remainder.
+  // `clearedThisCycle` restores the rest, or a keep bucket would over-credit by
+  // everything the earlier partial resets already wiped.
+  const spent = roundMoney((Number(bucket?.spent) || 0) + (Number(clearedThisCycle) || 0));
+  const endBalance = roundMoney(fill + carriedIn - spent);
+
+  let carried = endBalance;
+  let surplus = 0;
+  if (endBalance > 0) {
+    if (mode === BUCKET_EMPTY) {
+      carried = 0;
+      surplus = endBalance;
+    } else {
+      const cap = getBucketCap(bucket);
+      if (cap != null) {
+        carried = Math.min(endBalance, roundMoney(cap - fill));
+        surplus = roundMoney(endBalance - carried);
+      }
+    }
+  }
+
+  const target = surplus > 0 ? getSurplusTarget(bucket, buckets) : null;
+  return {
+    mode,
+    fill,
+    endBalance: clean(endBalance),
+    carried: clean(carried),
+    debt: carried < 0 ? roundMoney(-carried) : 0,
+    startBalance: clean(roundMoney(fill + carried)),
+    surplus,
+    passedTo: target,
+    passedOn: target != null ? surplus : 0,
+    released: target != null ? 0 : surplus,
+  };
+}
+
+/**
+ * What a bucket carries into its next period. Kept under its old name because
+ * the reset paths and the budget-config preview both ask exactly this.
  */
 export function getRolloverForNextCycle(category, clearedThisCycle = 0) {
-  if (!category?.rolloverEnabled) return 0;
+  return settleBucket(category, clearedThisCycle).carried;
+}
 
-  const base = roundMoney((Number(category.allowance) || 0) + (Number(category.rolloverBalance) || 0));
-  // A category funded by several incomes has its counter cleared piecemeal, one
-  // income at a time, so by the final reset `spent` only holds the remainder.
-  // `clearedThisCycle` restores the rest, or rollover would over-credit by
-  // everything the earlier partial resets already wiped.
-  const spentThisCycle = roundMoney((Number(category.spent) || 0) + (Number(clearedThisCycle) || 0));
-  const leftover = roundMoney(base - spentThisCycle);
+/**
+ * Where a bucket is heading if every period looks like the average one.
+ *
+ * Runs `settleBucket` forward rather than doing arithmetic of its own, so a
+ * projection can never disagree with what the real reset will do — cap,
+ * emptying and debt all behave in the forecast exactly as they do on the day.
+ * Returns the balance at the *start* of each of the next `periods` periods.
+ */
+export function projectBucketBalances(bucket, averageSpend = 0, periods = 6) {
+  const spend = Math.max(0, roundMoney(averageSpend));
+  let current = { ...bucket, spent: bucket?.spent || 0 };
+  const out = [];
+  for (let step = 0; step < periods; step += 1) {
+    // The first step finishes the period the bucket is in: it has already spent
+    // some of its average, so only the rest is still to come.
+    const remainingSpend = step === 0 ? Math.max(spend, Number(bucket?.spent) || 0) : spend;
+    const settled = settleBucket({ ...current, spent: remainingSpend }, 0);
+    out.push(settled.startBalance);
+    current = { ...current, rolloverBalance: settled.carried, spent: 0 };
+  }
+  return out;
+}
 
-  if (leftover >= 0) return leftover;
-  return category.rolloverCarryOverspend ? leftover : 0;
+/**
+ * What the bucket's own numbers say about its future, in words a person acts on.
+ * `average` is the typical spend per period (see `getAverageSpendPerPeriod`).
+ *
+ * Answered by running the real settle forward (`projectBucketBalances`), not by
+ * closed-form arithmetic: a cap, an emptying and a debt all interact, and a
+ * formula that handles each alone would disagree with the reset the first time
+ * two of them met. `periods` counts period-closes from now.
+ *
+ *   debt          carrying debt; `periods` until a close leaves it paid off
+ *   debt-growing  carrying debt that average spending will never clear
+ *   draining      a keep bucket spending more than it fills; `periods` until
+ *                 it first closes overdrawn
+ *   filling       a capped bucket on its way to the cap; `periods` to reach it
+ *   capped        at the cap; fills beyond it are passed on or released
+ *   growing       a keep bucket gaining on its spending, with nothing to stop it
+ *   empties       an emptied bucket: spare money goes at every close
+ *   steady        spending about what it fills
+ */
+export function describeBucketOutlook(bucket, average = 0) {
+  const mode = getBucketMode(bucket);
+  const fill = roundMoney(bucket?.allowance);
+  const spend = Math.max(0, roundMoney(average));
+  const balance = getBucketBalance(bucket);
+  const cap = getBucketCap(bucket);
+  const net = roundMoney(fill - spend);
+  const result = { mode, net, kind: 'steady', periods: null, balance, cap };
+  const horizon = 240;
+  const path = projectBucketBalances(bucket, spend, horizon);
+  const firstWhere = (test) => {
+    const index = path.findIndex(test);
+    return index < 0 ? null : index + 1;
+  };
+
+  const carriedDebt = roundMoney(bucket?.rolloverBalance) < 0;
+  if (carriedDebt || balance < 0) {
+    const cleared = firstWhere(start => start >= fill - 0.005);
+    result.kind = cleared ? 'debt' : 'debt-growing';
+    result.periods = cleared;
+    return result;
+  }
+  if (mode === BUCKET_EMPTY) {
+    result.kind = 'empties';
+    return result;
+  }
+  const dry = firstWhere(start => start < fill - 0.005);
+  if (dry && spend > 0) {
+    result.kind = 'draining';
+    result.periods = dry;
+    return result;
+  }
+  if (cap != null) {
+    if (balance >= cap - 0.005) {
+      result.kind = 'capped';
+      return result;
+    }
+    const full = firstWhere(start => start >= cap - 0.005);
+    if (full) {
+      result.kind = 'filling';
+      result.periods = full;
+      return result;
+    }
+  }
+  if (net > 0.005) result.kind = 'growing';
+  return result;
+}
+
+/**
+ * Average spend per period over the last `windowDays` of the log.
+ *
+ * Counts a window rather than "the last three cycles" because cycles differ by
+ * funding income and a bucket's period is the one thing a caller already has in
+ * days. Refunds count against it, as they do everywhere (`getSignedAmount`).
+ */
+export function getAverageSpendPerPeriod(bucketId, transactions = [], periodDays = AVERAGE_MONTH_DAYS, now = new Date(), windowDays = 90) {
+  const end = toValidDate(now) || new Date();
+  const from = addDays(end, -windowDays);
+  let total = 0;
+  for (const tx of transactions) {
+    if (Number(tx.categoryId) !== Number(bucketId)) continue;
+    const date = toValidDate(tx.date);
+    if (!date || date < from || date > end) continue;
+    total += getSignedAmount(tx);
+  }
+  const periods = windowDays / Math.max(1, periodDays);
+  return roundMoney(Math.max(0, total) / periods);
 }
 
 // Spare budget a category can lend or that's still safe to spend: effective
 // allowance minus what's already been spent, never negative.
+/** "month", "week" … — what one fill of a bucket is called in a sentence. */
+export function getPeriodNoun(freq) {
+  return ({ weekly: 'week', fortnightly: 'fortnight', '4weekly': '4 weeks', monthly: 'month' })[freq] || 'period';
+}
+
+/** The outlook from `describeBucketOutlook`, in one sentence a person would say. */
+export function describeBucketOutlookText(outlook, noun = 'period') {
+  if (!outlook) return '';
+  const n = outlook.periods;
+  const plural = (count) => `${count} ${noun}${count === 1 ? '' : 's'}`;
+  switch (outlook.kind) {
+    case 'debt': return `Behind by ${fmt(Math.abs(Math.min(0, outlook.balance)))} — clears in ${plural(n)} at your usual spending.`;
+    case 'debt-growing': return 'Behind, and your usual spending outruns the fill — the debt keeps growing.';
+    case 'empties': return 'Starts fresh every period.';
+    case 'draining': return `At your usual spending this runs short in ${plural(n)}.`;
+    case 'capped': return `Full — at the ${fmt(outlook.cap)} cap, so new fills pass on.`;
+    case 'filling': return `Reaches its ${fmt(outlook.cap)} cap in ${plural(n)}.`;
+    case 'growing': return `Grows by about ${fmt(outlook.net)} each ${noun} with no limit.`;
+    default: return 'Holds steady at your usual spending.';
+  }
+}
+
+/**
+ * One line of a bucket's history, ready to show.
+ * `nameOf(id)` turns a bucket id into a name (or null when it no longer exists).
+ * `sign` is +1 when money came in, −1 when it left, 0 for a note with no amount.
+ */
+export function describeHistoryEntry(entry, nameOf = () => null) {
+  const other = entry?.other != null ? nameOf(entry.other) : null;
+  const amount = roundMoney(Math.abs(Number(entry?.amount) || 0));
+  switch (entry?.type) {
+    case 'move-in': return { label: other ? `Moved in from ${other}` : 'Moved in', amount, sign: 1 };
+    case 'move-out': return { label: other ? `Moved to ${other}` : 'Taken out', amount, sign: -1 };
+    case 'deposit': return { label: entry.note || 'Money added', amount, sign: 1 };
+    case 'passed-in': return { label: other ? `Spare from ${other}` : 'Spare passed in', amount, sign: 1 };
+    case 'cleared': return { label: 'Carried balance cleared', amount, sign: Number(entry.amount) < 0 ? 1 : -1 };
+    case 'close': {
+      const carried = roundMoney(entry.carried);
+      const parts = [];
+      if (carried < 0) parts.push(`${fmt(-carried)} behind carried forward`);
+      else if (carried > 0) parts.push(`${fmt(carried)} carried forward`);
+      else parts.push('Started fresh');
+      if (entry.passedOn > 0) parts.push(`${fmt(entry.passedOn)} passed to ${nameOf(entry.other) || 'another bucket'}`);
+      if (entry.released > 0) parts.push(`${fmt(entry.released)} released`);
+      return { label: 'Period closed', detail: parts.join(' · '), amount: 0, sign: 0 };
+    }
+    default: return { label: 'Updated', amount, sign: 0 };
+  }
+}
+
+/** How a bucket behaves at the end of a period, as one short label. */
+export function getBucketModeLabel(bucket) {
+  return getBucketMode(bucket) === BUCKET_EMPTY ? 'Empties each period' : 'Keeps filling';
+}
+
+/**
+ * The few numbers every bucket is read by, worked out once.
+ *   available — what the bucket started this period holding (carried + fill)
+ *   spent     — taken out of it this period
+ *   balance   — what is in it now (negative is debt, and debt always carries)
+ */
+export function getBucketFigures(bucket) {
+  const available = getEffectiveAllowance(bucket);
+  const spent = roundMoney(bucket?.spent || 0);
+  const balance = getBucketBalance(bucket);
+  return { available, spent, balance, debt: balance < 0, cap: getBucketCap(bucket), mode: getBucketMode(bucket) };
+}
+
+/** "£120 each month · empties" — the rule of a bucket, in a line. */
+export function describeBucketRule(bucket, freq = 'monthly') {
+  const fill = `${fmt(bucket?.allowance || 0)} each ${getPeriodNoun(freq)}`;
+  if (getBucketMode(bucket) === BUCKET_EMPTY) return `${fill} · empties`;
+  const cap = getBucketCap(bucket);
+  return cap ? `${fill} · up to ${fmt(cap)}` : `${fill} · no limit`;
+}
+
 export function getCategorySpare(category) {
   return roundMoney(Math.max(0, getEffectiveAllowance(category) - (Number(category?.spent) || 0)));
 }
@@ -1694,7 +1984,7 @@ export function buildNudges({
       id: `payday-${income.id}-${format(startOfDay(next), 'yyyy-MM-dd')}`,
       severity: NUDGE_INFO,
       title: days === 0 ? `${income.name} lands today` : `${income.name} lands tomorrow`,
-      body: `${fmt(income.amount || 0)} — funded categories will reset.`,
+      body: `${fmt(income.amount || 0)} — buckets filled from it will refill.`,
       view: 'dashboard',
     });
   }
@@ -1707,8 +1997,8 @@ export function buildNudges({
     nudges.push({
       id: `overspent-${dayKey}`,
       severity: NUDGE_DANGER,
-      title: `${overspent.length} categor${overspent.length === 1 ? 'y is' : 'ies are'} over budget`,
-      body: `${fmt(total)} over in total: ${overspent.map(c => c.name).join(', ')}.`,
+      title: `${overspent.length} bucket${overspent.length === 1 ? ' is' : 's are'} behind`,
+      body: `${fmt(total)} behind in total: ${overspent.map(c => c.name).join(', ')}. The debt carries into the next period.`,
       view: 'dashboard',
     });
   }
@@ -1725,7 +2015,7 @@ export function buildNudges({
     nudges.push({
       id: `funding-${dayKey}`,
       severity: NUDGE_WARN,
-      title: `${brokenFunding.length} categor${brokenFunding.length === 1 ? 'y is' : 'ies are'} not fully funded`,
+      title: `${brokenFunding.length} bucket${brokenFunding.length === 1 ? ' is' : 's are'} not fully funded`,
       body: `${brokenFunding.map(c => c.name).join(', ')} won't reset properly until fixed.`,
       view: 'dashboard',
     });
@@ -1738,8 +2028,8 @@ export function buildNudges({
     nudges.push({
       id: `unallocated-${dayKey}`,
       severity: NUDGE_INFO,
-      title: `${fmt(unallocated)} of income isn't budgeted`,
-      body: 'Money without a job tends to get spent. Give it a category or a goal.',
+      title: `${fmt(unallocated)} of income isn't in a bucket`,
+      body: 'Money without a job tends to get spent. Give it a bucket or a goal.',
       view: 'dashboard',
     });
   }
@@ -1808,10 +2098,10 @@ export function buildNudges({
       id: `allowance-source-${contested.map(c => c.id).sort().join('-')}`,
       severity: NUDGE_WARN,
       title: contested.length === 1
-        ? `${contested[0].name} has two allowances`
-        : `${contested.length} categories have two allowances`,
+        ? `${contested[0].name} has two fills`
+        : `${contested.length} buckets have two fills`,
       body: `${names} ${contested.length === 1 ? 'sets' : 'set'} a spending pace and a formula. `
-        + 'The pace is deciding the allowance and the formula is ignored — open the category and '
+        + 'The pace is deciding the allowance and the formula is ignored — open the bucket and '
         + 'pick one.',
       view: 'dashboard',
     });
@@ -1838,7 +2128,7 @@ export function buildNudges({
         id: `budget-config-staged-${staged.stagedAt}`,
         severity: NUDGE_INFO,
         title: 'A new budget is waiting for payday',
-        body: `${count} categor${count === 1 ? 'y' : 'ies'} will be redefined at your next reset. Nothing has changed yet.`,
+        body: `${count} bucket${count === 1 ? '' : 's'} will be redefined at your next reset. Nothing has changed yet.`,
         view: 'settings',
       });
     }

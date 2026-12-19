@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback, useMemo, useRef, lazy, Suspense } from 'react';
-import { CalendarClock, CalendarDays, CalendarRange, CreditCard, LayoutDashboard, ListOrdered, PiggyBank, TrendingUp, ShoppingBag, Settings as SettingsIcon, Wallet } from 'lucide-react';
+import { CalendarClock, CalendarDays, CalendarRange, CreditCard, House, Layers, ListOrdered, PiggyBank, TrendingUp, ShoppingBag, Settings as SettingsIcon, Wallet } from 'lucide-react';
 
 import { db, ensureDefaultAccount, addAccount, updateAccount, deleteAccount, transferMoney,
   getSettings, patchSettings, addCategory, updateCategory, deleteCategory,
@@ -11,7 +11,7 @@ import { db, ensureDefaultAccount, addAccount, updateAccount, deleteAccount, tra
   addIncome, updateIncome, deleteIncome, recordIncomeReceived, deleteIncomeEvent,
   addSubscription, updateSubscription, deleteSubscription, processDueSubscriptions,
   addVariable, updateVariable, deleteVariable,
-  topUpCategoryFromIncome, borrowBudgetBetweenCategories, resetCategoryTopUps,
+  moveBucketMoney,
   clearCategoryRollover, resetCategoryOverspend,
   addSplitTransaction, addRule, updateRule, deleteRule,
   addTemplate, deleteTemplate, logTemplate,
@@ -26,15 +26,16 @@ import { buildNudges, calcNextReset, filterDismissedNudges, fmt, getGoalCommitme
 
 const Dashboard      = lazy(() => import('./views/Dashboard'));
 const Accounts       = lazy(() => import('./views/Accounts'));
+const Buckets        = lazy(() => import('./views/Buckets'));
 const Activity       = lazy(() => import('./views/Activity'));
 const Insights       = lazy(() => import('./views/Insights'));
 const GoalsWishlist  = lazy(() => import('./views/GoalsWishlist'));
 const SettingsView   = lazy(() => import('./views/Settings'));
-const CategoryDetail = lazy(() => import('./views/CategoryDetail'));
+const BucketDetail   = lazy(() => import('./views/BucketDetail'));
 import { AddTransactionModal, AddWishlistItemModal, FastForwardModal, ImportModeModal,
   AddOneOffIncomeModal, AddSubscriptionModal, BulkAddExpensesModal,
   AddCategoryModal, AddIncomeModal, EditCategoryModal, EditWishlistListModal,
-  AdjustBudgetModal, ExportChatSummaryOptionsModal, ImportStatementModal,
+  MoveMoneyModal, ExportChatSummaryOptionsModal, ImportStatementModal,
   AddGoalModal, SaveForItemModal, ImportBudgetConfigModal } from './components/modals';
 import AppShell from './components/AppShell';
 import { Banner, Modal, PageHeader } from './components/ui';
@@ -50,12 +51,12 @@ import { DEFAULT_LOCK_DELAY_MS, isLockHeld, shouldRelock } from './lock';
 import LockScreen from './components/LockScreen';
 
 const NAV = [
-  { id: 'dashboard', label: 'Dashboard',        Icon: LayoutDashboard },
-  { id: 'accounts',  label: 'Accounts',         Icon: Wallet },
-  { id: 'activity',  label: 'Activity',         Icon: ListOrdered },
-  { id: 'insights',  label: 'Insights',         Icon: TrendingUp },
-  { id: 'goals',     label: 'Goals & Wishlist', Icon: PiggyBank },
-  { id: 'settings',  label: 'Settings',         Icon: SettingsIcon },
+  { id: 'dashboard', label: 'Home',     Icon: House },
+  { id: 'buckets',   label: 'Buckets',  Icon: Layers },
+  { id: 'activity',  label: 'Activity', Icon: ListOrdered },
+  { id: 'insights',  label: 'Insights', Icon: TrendingUp },
+  { id: 'goals',     label: 'Goals',    Icon: PiggyBank },
+  { id: 'settings',  label: 'Settings', Icon: SettingsIcon },
 ];
 
 /**
@@ -74,11 +75,15 @@ const VIEW_ALIASES = {
   forecasting:   ['insights', 'outlook'],
   review:        ['insights', 'review'],
   wishlist:      ['goals',    'wishlist'],
+  income:        ['buckets',  'income'],
+  accounts:      ['settings', 'accounts'],
   variables:     ['settings', null],
 };
 
 /** Which tab a consolidated page opens on when nothing has asked for one. */
 const DEFAULT_TABS = {
+  buckets:  'buckets',
+  settings: 'appearance',
   activity: 'transactions',
   insights: 'outlook',
   goals:    'goals',
@@ -92,6 +97,8 @@ const DEFAULT_TABS = {
  * the labels people know the app by.
  */
 const TAB_TARGETS = [
+  { id: 'income',        label: 'Income',        Icon: Wallet },
+  { id: 'accounts',      label: 'Accounts',      Icon: Wallet },
   { id: 'transactions',  label: 'Transactions',  Icon: ListOrdered },
   { id: 'calendar',      label: 'Calendar',      Icon: CalendarDays },
   { id: 'subscriptions', label: 'Subscriptions', Icon: CreditCard },
@@ -106,6 +113,8 @@ const TAB_TARGETS = [
 const GOTO_KEYS = {
   d: 'dashboard',
   a: 'accounts',
+  b: 'buckets',
+  i: 'income',
   t: 'transactions',
   c: 'calendar',
   s: 'subscriptions',
@@ -672,7 +681,7 @@ export default function App() {
 
   const handleUndoBudgetConfig = useCallback(async () => {
     const ok = await showConfirm(
-      'Put your categories and variables back as they were before the new budget was applied?',
+      'Put your buckets and variables back as they were before the new budget was applied?',
       { title: 'Undo budget config', confirmText: 'Undo' },
     );
     if (!ok) return;
@@ -830,21 +839,13 @@ export default function App() {
     });
   }, [activeAccountId]);
 
-  const handleTopUpFromIncome = useCallback((categoryId, amount) => (
-    topUpCategoryFromIncome(categoryId, amount)
-  ), []);
-
-  const handleBorrowFromCategory = useCallback((fromCategoryId, toCategoryId, amount) => (
-    borrowBudgetBetweenCategories(fromCategoryId, toCategoryId, amount)
-  ), []);
-
-  const handleResetTopUps = useCallback((categoryId) => (
-    resetCategoryTopUps(categoryId)
+  const handleMoveMoney = useCallback((fromId, toId, amount) => (
+    moveBucketMoney(fromId, toId, amount)
   ), []);
 
   const handleClearRollover = useCallback(async (categoryId) => {
     const ok = await showConfirm(
-      'Remove the amount carried over from previous cycles? This cycle\'s allowance and spend stay the same — rollover keeps building from here.',
+      'Clear what this bucket is carrying in from earlier periods? This period\'s fill and spending stay the same.',
       { title: 'Remove carried-over balance', confirmText: 'Remove' },
     );
     if (!ok) return;
@@ -876,7 +877,7 @@ export default function App() {
     );
     if (linkedCategories.length > 0) {
       await showAlert(
-        `"${income.name}" funds ${linkedCategories.length} categor${linkedCategories.length === 1 ? 'y' : 'ies'}: ${linkedCategories.map(c => c.name).join(', ')}.\n\nReallocate those categories before deleting this income.`,
+        `"${income.name}" fills ${linkedCategories.length} bucket${linkedCategories.length === 1 ? '' : 's'}: ${linkedCategories.map(c => c.name).join(', ')}.\n\nReallocate those buckets before deleting this income.`,
         { title: 'Cannot delete income' },
       );
       return;
@@ -1016,7 +1017,7 @@ export default function App() {
       subs > 0 ? `${subs} subscription${subs === 1 ? '' : 's'}` : null,
     ].filter(Boolean);
 
-    showToast(`Deleted ${cat?.name || 'category'}`, {
+    showToast(`Deleted ${cat?.name || 'bucket'}`, {
       detail: parts.length ? `${parts.join(' and ')} removed with it.` : 'No transactions were attached.',
       severity: 'warn',
       action: { label: 'Undo', onClick: () => restoreCategory(snapshot) },
@@ -1037,6 +1038,11 @@ export default function App() {
     if (nextTab) setViewTabs(current => ({ ...current, [target]: nextTab }));
     window.scrollTo({ top: 0 });
   }, []);
+
+  const handleOpenBucket = useCallback((id) => {
+    setDetailCategoryId(id);
+    navigate('categoryDetail');
+  }, [navigate]);
 
   const selectTab = useCallback((viewId, tab) => (
     setViewTabs(current => ({ ...current, [viewId]: tab }))
@@ -1075,6 +1081,8 @@ export default function App() {
         name: category.name,
         allowance: category.allowance,
         color: category.color,
+        bucketMode: category.mode === 'empty' ? 'empty' : 'keep',
+        rolloverEnabled: category.mode !== 'empty',
         incomeAllocations: [{ incomeId: Number(incomeId), percent: 100 }],
         allowanceFormula: null,
         lastReset: new Date().toISOString(),
@@ -1083,7 +1091,7 @@ export default function App() {
 
     showToast('Budget ready', {
       detail: packCategories.length
-        ? `${packCategories.length} categories funded from ${income.name}.`
+        ? `${packCategories.length} buckets filled from ${income.name}.`
         : `${income.name} added.`,
     });
   }, [activeAccountId, showToast]);
@@ -1251,11 +1259,11 @@ export default function App() {
     { id: 'import-statement', label: 'Import a bank statement', keywords: 'csv statement bank import reconcile ocr photo scan pdf', run: () => setModal('importStatement') },
     { id: 'one-off-income', label: 'Add one-off income', keywords: 'gift refund bonus paid', run: () => setModal('addOneOffIncome') },
     { id: 'add-income', label: 'Add an income source', keywords: 'salary wage pay', run: () => setModal('addIncome') },
-    { id: 'add-category', label: 'Add a budget category', keywords: 'budget allowance', run: () => setModal('addCategory') },
+    { id: 'add-category', label: 'Add a bucket', keywords: 'category budget allowance fill pot', run: () => setModal('addCategory') },
     { id: 'shortcuts', label: 'Show keyboard shortcuts', keywords: 'help keys hotkeys', run: () => setModal('shortcuts') },
     { id: 'add-goal', label: 'Add a savings goal', keywords: 'save sinking fund debt', run: () => setModal('addGoal') },
     { id: 'add-subscription', label: 'Add a subscription', keywords: 'recurring bill netflix', run: () => setModal('addSubscription') },
-    { id: 'adjust-budget', label: 'Adjust a budget', keywords: 'top up borrow move money', run: () => handleOpenAdjust(null) },
+    { id: 'adjust-budget', label: 'Move money between buckets', keywords: 'top up borrow adjust transfer cover', run: () => handleOpenAdjust(null) },
     ...[...NAV, ...TAB_TARGETS].map(item => ({
       id: `go-${item.id}`,
       label: `Go to ${item.label}`,
@@ -1314,10 +1322,9 @@ export default function App() {
       {obscured && <div className="privacy-veil" aria-hidden="true" />}
       <AppShell
         nav={NAV}
-        view={view}
+        view={view === 'categoryDetail' ? 'buckets' : view}
         onNavigate={navigate}
         brand="Finesse"
-        brandSub="Personal finance"
         sidebarTop={accounts.length > 0 && (
           <div className="sidebar-section">
             <label className="eyebrow" htmlFor="account-switcher">Account</label>
@@ -1338,9 +1345,8 @@ export default function App() {
       >
         <main className="page">
           <PageHeader
-            eyebrow={view === 'categoryDetail' ? 'Category' : 'Finesse'}
             title={view === 'categoryDetail'
-              ? (categories.find(c => Number(c.id) === Number(detailCategoryId))?.name || 'Category')
+              ? (categories.find(c => Number(c.id) === Number(detailCategoryId))?.name || 'Bucket')
               : NAV.find(n => n.id === view)?.label}
             subtitle={activeAccount && view !== 'categoryDetail' ? activeAccount.name : null}
           >
@@ -1356,7 +1362,7 @@ export default function App() {
               title={`New budget applies on ${stagedBudgetLabel}`}
               actions={<button className="btn-secondary btn-sm" onClick={handleCancelStagedBudgetConfig}>Cancel</button>}
             >
-              {stagedBudgetSummary.categoryCount} categories, {stagedBudgetSummary.variableCount} variables
+              {stagedBudgetSummary.categoryCount} buckets, {stagedBudgetSummary.variableCount} variables
               {stagedBudgetSummary.summary ? ` — ${stagedBudgetSummary.summary}` : ''}. Nothing has changed yet.
             </Banner>
           )}
@@ -1378,34 +1384,45 @@ export default function App() {
               transactions={transactions}
               incomes={incomes}
               subscriptions={subscriptions}
-              variables={variables}
               goalCommitment={getGoalCommitment(goals, incomes)}
               onAddTx={() => setModal('addTx')}
               onAddCategory={() => setModal('addCategory')}
               onAddIncome={() => setModal('addIncome')}
-              onAddOneOffIncome={() => setModal('addOneOffIncome')}
-              onAddSubscription={() => setModal('addSubscription')}
-              onIncomeHoldToggle={handleIncomeHoldToggle}
-              onIncomeFastForward={(id) => { setFastForwardIncomeId(id); setModal('fastForwardIncome'); }}
-              onEditIncome={handleEditIncome}
-              onDeleteIncome={handleDeleteIncome}
-              onEditCategory={handleEditCategory}
-              onDeleteCategory={handleDeleteCategory}
               onEditTransaction={handleEditTransaction}
-              onDeleteTransaction={handleDeleteTransaction}
-              onOpenCategory={(id) => { setDetailCategoryId(id); navigate('categoryDetail'); }}
+              onOpenCategory={handleOpenBucket}
+              onOpenBuckets={() => navigate('buckets', 'buckets')}
+              onOpenActivity={() => navigate('activity')}
               onAdjust={handleOpenAdjust}
               onRunWizard={handleRunWizard}
             />
           )}
+          {view === 'buckets' && (
+            <Buckets
+              tab={viewTabs.buckets}
+              onTabChange={(tab) => selectTab('buckets', tab)}
+              categories={categories}
+              incomes={incomes}
+              settings={settings}
+              onAddCategory={() => setModal('addCategory')}
+              onAddIncome={() => setModal('addIncome')}
+              onAddOneOffIncome={() => setModal('addOneOffIncome')}
+              onOpenCategory={handleOpenBucket}
+              onAdjust={handleOpenAdjust}
+              onIncomeHoldToggle={handleIncomeHoldToggle}
+              onIncomeFastForward={(id) => { setFastForwardIncomeId(id); setModal('fastForwardIncome'); }}
+              onEditIncome={handleEditIncome}
+              onDeleteIncome={handleDeleteIncome}
+            />
+          )}
           {view === 'categoryDetail' && (
-            <CategoryDetail
+            <BucketDetail
               category={categories.find(c => Number(c.id) === Number(detailCategoryId)) || null}
+              categories={categories}
               transactions={transactions}
               subscriptions={subscriptions}
               incomes={incomes}
               settings={settings}
-              onBack={() => { navigate('dashboard'); setDetailCategoryId(null); }}
+              onBack={() => { navigate('buckets', 'buckets'); setDetailCategoryId(null); }}
               onEdit={handleEditCategory}
               onAdjust={handleOpenAdjust}
               onEditTransaction={handleEditTransaction}
@@ -1437,21 +1454,6 @@ export default function App() {
               onAddItemToFolder={(catId) => { setWishlistDefaultCatId(catId); setModal('addWish'); }}
               onSaveForItem={(item) => { setSavingForItem(item); setModal('saveForItem'); }}
               showConfirm={showConfirm}
-            />
-          )}
-          {view === 'accounts' && (
-            <Accounts
-              accounts={accounts}
-              activeAccountId={activeAccountId}
-              transfers={accountTransfers}
-              incomeEvents={incomeEvents}
-              categories={categories}
-              onSelectAccount={setActiveAccountId}
-              onAddAccount={handleAddAccount}
-              onUpdateAccount={handleUpdateAccount}
-              onDeleteAccount={handleDeleteAccount}
-              onTransfer={handleTransferMoney}
-              onDeleteIncomeEvent={handleDeleteIncomeEvent}
             />
           )}
           {view === 'activity' && (
@@ -1492,7 +1494,25 @@ export default function App() {
             />
           )}
           {view === 'settings' && (
-            <SettingsView resolvedTheme={resolvedTheme} onExport={handleExport} onExportCSV={handleExportCSV}
+            <SettingsView
+              tab={viewTabs.settings}
+              onTabChange={(tab) => selectTab('settings', tab)}
+              accountsPanel={(
+                <Accounts
+                  accounts={accounts}
+                  activeAccountId={activeAccountId}
+                  transfers={accountTransfers}
+                  incomeEvents={incomeEvents}
+                  categories={categories}
+                  onSelectAccount={setActiveAccountId}
+                  onAddAccount={handleAddAccount}
+                  onUpdateAccount={handleUpdateAccount}
+                  onDeleteAccount={handleDeleteAccount}
+                  onTransfer={handleTransferMoney}
+                  onDeleteIncomeEvent={handleDeleteIncomeEvent}
+                />
+              )}
+              resolvedTheme={resolvedTheme} onExport={handleExport} onExportCSV={handleExportCSV}
               onImport={handleImport} onResetBudget={() => resetBudget(activeAccountId)}
               onGenerateShareUrl={handleGenerateShareUrl} onOpenExportChatSummary={handleOpenExportChatSummary}
               categories={categories} settings={settings} onSaveSettings={handleSaveSettings}
@@ -1607,7 +1627,7 @@ export default function App() {
         />
       )}
       {(modal === 'addTx' || modal === 'bulkAddTx') && categories.length === 0 && (
-        <Modal title="No categories yet" onClose={() => setModal(null)}>
+        <Modal title="No buckets yet" onClose={() => setModal(null)}>
           <div style={{ color: 'var(--text-muted)', fontSize: 13, marginBottom: 18 }}>
             Add an expense category from the Dashboard first.
           </div>
@@ -1705,13 +1725,10 @@ export default function App() {
         />
       )}
       {modal === 'adjust' && categories.length > 0 && (
-        <AdjustBudgetModal
-          categories={categories}
-          incomes={incomes}
-          defaultCategoryId={adjustCategoryId}
-          onTopUpFromIncome={handleTopUpFromIncome}
-          onBorrowFromCategory={handleBorrowFromCategory}
-          onResetTopUps={handleResetTopUps}
+        <MoveMoneyModal
+          buckets={categories}
+          defaultBucketId={adjustCategoryId}
+          onMove={handleMoveMoney}
           onClose={() => { setModal(null); setAdjustCategoryId(null); }}
         />
       )}

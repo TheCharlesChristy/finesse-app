@@ -230,7 +230,7 @@ function SpendPrediction({ prediction, horizonDays, onHorizonChange }) {
       {!prediction.ready ? (
         <div style={{ color: 'var(--text-muted)', fontSize: 13, marginTop: 18, lineHeight: 1.6 }}>
           {prediction.reason === 'no-categories'
-            ? 'Add a category and log a few expenses to unlock a forecast.'
+            ? 'Add a bucket and log a few expenses to unlock a forecast.'
             : prediction.reason}
           <div style={{ marginTop: 6, fontSize: 12 }}>
             A forecast built on less history than this would look confident and be wrong.
@@ -275,7 +275,7 @@ function SpendPrediction({ prediction, horizonDays, onHorizonChange }) {
                 <div style={{ color: 'var(--text-muted)', fontSize: 12 }}>
                   {mode === 'daily'
                     ? 'Expected spend on each day — the weekly rhythm is the model’s, not a smoothing artefact'
-                    : 'Running total per category across the horizon'}
+                    : 'Running total per bucket across the horizon'}
                 </div>
               </div>
               <div style={{ display: 'flex', gap: 6 }}>
@@ -616,7 +616,7 @@ export default function Forecasting({ tab = 'outlook', categories, settings, tra
             <StatCard
               label="Expected Daily Spend"
               value={projection.ready ? fmt(dailyExpected) : '—'}
-              hint={projection.ready ? 'simulated, across all categories' : 'needs more history'}
+              hint={projection.ready ? 'simulated, across all buckets' : 'needs more history'}
               color="var(--accent-4)"
             />
             <StatCard
@@ -762,7 +762,7 @@ export default function Forecasting({ tab = 'outlook', categories, settings, tra
               {totalAllowances > 0 && (
                 <div className="card mobile-card-pad" style={{ borderRadius: 'var(--radius-lg)', padding: '22px 24px' }}>
                   <CardTitle as="h2" style={{ fontSize: 14, marginBottom: 4 }}>Budget Usage</CardTitle>
-                  <div style={{ color: 'var(--text-muted)', fontSize: 12, marginBottom: 16 }}>Spent vs remaining allowance</div>
+                  <div style={{ color: 'var(--text-muted)', fontSize: 12, marginBottom: 16 }}>Spent vs what is left to spend</div>
                   <div style={{ position: 'relative' }}>
                     <ResponsiveContainer width="100%" height={190}>
                       <PieChart>
@@ -807,7 +807,7 @@ export default function Forecasting({ tab = 'outlook', categories, settings, tra
               {allocationData.length > 0 && (
                 <div className="card mobile-card-pad" style={{ borderRadius: 'var(--radius-lg)', padding: '22px 24px' }}>
                   <CardTitle as="h2" style={{ fontSize: 14, marginBottom: 4 }}>Category Allocation</CardTitle>
-                  <div style={{ color: 'var(--text-muted)', fontSize: 12, marginBottom: 16 }}>How allowance is split across categories</div>
+                  <div style={{ color: 'var(--text-muted)', fontSize: 12, marginBottom: 16 }}>How fills are split across buckets</div>
                   <div className="mobile-row-stack" style={{ display: 'flex', gap: 16, alignItems: 'center' }}>
                     <div style={{ flexShrink: 0 }}>
                       <ResponsiveContainer width={150} height={150}>
@@ -857,7 +857,7 @@ export default function Forecasting({ tab = 'outlook', categories, settings, tra
                       <div style={{ color: 'var(--text-muted)', fontSize: 11, marginTop: 5 }}>
                         {normalisedAllocated > totalIncome
                           ? <span style={{ color: 'var(--danger)' }}>⚠ {((normalisedAllocated / totalIncome) * 100).toFixed(0)}% — over-allocated</span>
-                          : `${((normalisedAllocated / totalIncome) * 100).toFixed(0)}% of income allocated to categories`}
+                          : `${((normalisedAllocated / totalIncome) * 100).toFixed(0)}% of income filling buckets`}
                       </div>
                     </div>
                   )}
@@ -871,7 +871,7 @@ export default function Forecasting({ tab = 'outlook', categories, settings, tra
               <Activity size={18} color="var(--text-muted)" aria-hidden="true" />
               <div style={{ color: 'var(--text-muted)', fontSize: 13, marginTop: 8 }}>
                 {prediction.reason === 'no-categories'
-                  ? 'Add a category to see how your budget is tracking.'
+                  ? 'Add a bucket to see how your budget is tracking.'
                   : projection.reason}
               </div>
             </div>
